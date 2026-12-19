@@ -1,11 +1,12 @@
 import type { Lane } from '@shared/protocol'
 import type { Coin } from './game-state'
 import { GameState } from './game-state'
+import { PLAYER_Y } from './collision-geometry'
+import { RINK_LENGTH } from './game-state-config'
 import { activateCoin, createInactiveCoin, resetCoin } from './world-entities'
 
 const POOL_SIZE = 30
 const LANES: Lane[] = ['left', 'center', 'right']
-const PLAYER_Y = 0.75
 const COLLECT_THRESHOLD = 0.05
 const COIN_VERTICAL_SPACING = 0.08
 
@@ -66,11 +67,11 @@ export function spawnCoins(state: GameState, now: number): void {
   state.run.nextCoinSpawnInterval = 2000 + Math.random() * 1000
 }
 
-export function updateCoins(state: GameState, dt: number, viewportHeight: number): void {
-  const speed = state.currentSpeed / Math.max(viewportHeight, 1)
+export function updateCoins(state: GameState, dt: number): void {
+  const deltaY = state.scrollDistance(dt) / RINK_LENGTH
   for (const coin of state.coins) {
     if (!coin.active) continue
-    coin.y += speed * dt
+    coin.y += deltaY
 
     if (coin.y > 1.2) {
       resetCoin(coin)

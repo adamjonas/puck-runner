@@ -39,7 +39,7 @@ describe('ISSUE-008: moving zamboni lane tracks current position', () => {
 
     // Simulate enough time for the zamboni to reach center (0.5)
     // From 0.2 to 0.5 = 0.3 distance at 0.001/ms = 300ms
-    updateObstacles(state, 350, 800)
+    updateObstacles(state, 350)
 
     expect(obs.lane).toBe('center')
   })
@@ -64,7 +64,7 @@ describe('ISSUE-008: moving zamboni lane tracks current position', () => {
     expect(obs.lane).toBe('right')
 
     // Move past center toward left
-    updateObstacles(state, 500, 800)
+    updateObstacles(state, 500)
 
     // movingX: 0.8 - 0.001*500 = 0.3 → closest to left (0.2)
     expect(obs.lane).toBe('left')

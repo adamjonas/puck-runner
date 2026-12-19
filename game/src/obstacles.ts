@@ -1,6 +1,7 @@
 import type { Lane } from '@shared/protocol'
 import type { Obstacle } from './game-state'
 import { GameState } from './game-state'
+import { RINK_LENGTH } from './game-state-config'
 import { activateObstacle, createInactiveObstacle, resetObstacle } from './world-entities'
 
 const POOL_SIZE = 20
@@ -174,11 +175,11 @@ export function spawnObstacle(state: GameState, now: number): void {
   state.run.nextObstacleSpawnInterval = 3000 + Math.random() * 1000
 }
 
-export function updateObstacles(state: GameState, dt: number, viewportHeight: number): void {
-  const speed = state.currentSpeed / Math.max(viewportHeight, 1)
+export function updateObstacles(state: GameState, dt: number): void {
+  const deltaY = state.scrollDistance(dt) / RINK_LENGTH
   for (const obs of state.obstacles) {
     if (!obs.active) continue
-    obs.y += speed * dt
+    obs.y += deltaY
     if (obs.y > 1.2) {
       resetObstacle(obs)
       continue

@@ -3,7 +3,8 @@ import * as THREE from 'three'
 import { GameState } from './game-state'
 import { chaseCamera, SceneMotion } from './scene-motion'
 import { TrailPath, TrailRibbon } from './puck-trail'
-import { PLAYER_Y } from './collision-geometry'
+import { PLAYER_Y, HIT_THRESHOLD } from './collision-geometry'
+import { BASE_SCROLL_SPEED, RINK_LENGTH } from './game-state-config'
 import { updateObstacles, createObstaclePool } from './obstacles'
 import { updateCoins, createCoinPool } from './coins'
 
@@ -30,6 +31,45 @@ describe('camera framing', () => {
   }
 })
 
+describe('rink travel', () => {
+  it.each([30, 60, 120])('gives the same reaction time at %i fps in every window', fps => {
+    const s = new GameState(), motion = new SceneMotion()
+    s.beginPlaying(0)
+    s.obstacles = createObstaclePool()
+    s.coins = createCoinPool()
+    const obstacle = s.obstacles[0], coin = s.coins[0]
+    obstacle.active = coin.active = true
+    obstacle.y = coin.y = 0
+    const dt = 1000 / fps
+    let contactAt: number | undefined
+    for (let frame = 1; frame <= fps * 6; frame++) {
+      updateObstacles(s, dt)
+      updateCoins(s, dt)
+      motion.update(s, dt, false)
+      if (obstacle.y >= PLAYER_Y - HIT_THRESHOLD) contactAt ??= frame * dt
+      if (frame === fps * 4.5) {
+        expect(coin.y).toBeCloseTo(PLAYER_Y)
+        expect(obstacle.y).toBeCloseTo(PLAYER_Y)
+      }
+    }
+    expect(contactAt).toBeGreaterThanOrEqual(4200 - .001)
+    expect(contactAt).toBeLessThanOrEqual(4200 + dt + .001)
+    expect(motion.distance).toBeCloseTo(RINK_LENGTH)
+    expect(coin.y).toBeCloseTo(1)
+    expect(obstacle.y).toBeCloseTo(1)
+  })
+
+  it('tunes an opening crossing to six seconds and keeps the same speed ramp', () => {
+    const s = new GameState()
+    expect(BASE_SCROLL_SPEED).toBeCloseTo(80 / 6)
+    for (const [elapsed, seconds] of [[0, 6], [30000, 4], [60000, 3], [120000, 2]]) {
+      s.elapsed = elapsed
+      s.updateSpeed()
+      expect(RINK_LENGTH / s.currentSpeed).toBeCloseTo(seconds, 2)
+    }
+  })
+})
+
 describe('presentation clock', () => {
   it('moves exactly as far as coins and obstacles over uneven frame times', () => {
     const s = new GameState(), motion = new SceneMotion()
@@ -40,12 +80,11 @@ describe('presentation clock', () => {
     s.coins[0].y = s.obstacles[0].y = 0
     for (const dt of [8, 33, 12, 16, 46, 49, 16, 33]) {
       s.speed += .15
-      const height = dt % 2 ? 900 : 720
-      updateCoins(s, dt, height)
-      updateObstacles(s, dt, height)
-      motion.update(s, dt, height, 80, false)
-      expect(motion.distance / 80).toBeCloseTo(s.coins[0].y, 8)
-      expect(motion.distance / 80).toBeCloseTo(s.obstacles[0].y, 8)
+      updateCoins(s, dt)
+      updateObstacles(s, dt)
+      motion.update(s, dt, false)
+      expect(motion.distance / RINK_LENGTH).toBeCloseTo(s.coins[0].y, 8)
+      expect(motion.distance / RINK_LENGTH).toBeCloseTo(s.obstacles[0].y, 8)
     }
   })
 
@@ -53,19 +92,19 @@ describe('presentation clock', () => {
     const s = new GameState(), motion = new SceneMotion()
     s.enterTutorial(0, 1)
     s.avatarX = .8
-    motion.update(s, 40, 720, 80, false)
+    motion.update(s, 40, false)
     const { time, distance, follow } = motion
     expect(follow).toBeGreaterThan(0)
     s.screen = 'paused'
-    motion.update(s, 5000, 720, 80, false)
+    motion.update(s, 5000, false)
     expect(motion).toMatchObject({ time, distance, follow, travel: 0 })
     s.screen = 'tutorial'
-    expect(motion.update(s, 10, 720, 80, false)).toBe(false)
+    expect(motion.update(s, 10, false)).toBe(false)
     expect(motion.time).toBe(time + 10)
     s.screen = 'paused'
-    motion.update(s, 1000, 720, 80, false)
+    motion.update(s, 1000, false)
     s.enterTutorial(6000, 1)
-    expect(motion.update(s, 10, 720, 80, false)).toBe(true)
+    expect(motion.update(s, 10, false)).toBe(true)
     expect(motion.time).toBe(10)
     expect(motion.follow).toBe(0)
   })
@@ -73,13 +112,13 @@ describe('presentation clock', () => {
   it('keeps a stationary camera in reduced effects and preserves essential travel', () => {
     const s = new GameState(), motion = new SceneMotion()
     s.startCountdown(0)
-    motion.update(s, 16, 800, 80, true)
+    motion.update(s, 16, true)
     expect(motion.intro).toBe(0)
     s.beginPlaying(3000)
     s.lastHitTime = 3000
     s.avatarX = .2
     s.dekeInvincibleUntil = 4000
-    for (let i = 0; i < 12; i++) motion.update(s, 16, 800, 80, true)
+    for (let i = 0; i < 12; i++) motion.update(s, 16, true)
     expect(motion.distance).toBeGreaterThan(0)
     expect(motion).toMatchObject({ boost: 0, shake: 0, follow: 0 })
   })
@@ -87,19 +126,19 @@ describe('presentation clock', () => {
   it('returns to the normal lens at the drop and never scrolls behind countdown or menus', () => {
     const s = new GameState(), motion = new SceneMotion()
     s.startCountdown(1200)
-    motion.update(s, 20, 800, 80, false)
+    motion.update(s, 20, false)
     expect(motion.intro).toBe(1)
     s.syncTime(2700)
-    motion.update(s, 20, 800, 80, false)
+    motion.update(s, 20, false)
     expect(motion.intro).toBe(.25)
     expect(motion.distance).toBe(0)
     s.beginPlaying(4200)
-    motion.update(s, 20, 800, 80, false)
+    motion.update(s, 20, false)
     expect(motion.intro).toBe(0)
     const { time, distance } = motion
     for (const screen of ['game_over', 'title', 'calibrating'] as const) {
       s.screen = screen
-      motion.update(s, 500, 800, 80, false)
+      motion.update(s, 500, false)
       expect(motion).toMatchObject({ time, distance, travel: 0 })
     }
   })

@@ -41,11 +41,7 @@ describe('GameRuntime', () => {
     announcer = { announce: vi.fn(), update: vi.fn() }
     scoring = { update: vi.fn() }
     tutorial = { update: vi.fn() }
-    runtime = new GameRuntime(
-      state,
-      { clientHeight: 720 } as Pick<HTMLCanvasElement, 'clientHeight'>,
-      { announcer, input, scoring, tutorial },
-    )
+    runtime = new GameRuntime(state, { announcer, input, scoring, tutorial })
   })
 
   it('delegates tutorial frames to TutorialSession only', () => {
@@ -54,7 +50,7 @@ describe('GameRuntime', () => {
 
     runtime.update(1500, 16)
 
-    expect(tutorial.update).toHaveBeenCalledWith(1500, 16, 720)
+    expect(tutorial.update).toHaveBeenCalledWith(1500, 16)
     expect(scoring.update).not.toHaveBeenCalled()
     expect(announcer.update).toHaveBeenCalledWith(1500)
   })

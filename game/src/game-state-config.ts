@@ -1,6 +1,8 @@
 import type { Lane } from '@shared/protocol'
 
-export const BASE_SCROLL_SPEED = 0.15
+// World units per second. At 1× a full rink takes 6 s, the player line 4.5 s.
+export const RINK_LENGTH = 80
+export const BASE_SCROLL_SPEED = RINK_LENGTH / 6
 export const SPEED_RAMP_RATE = 0.167
 export const DEKE_INVINCIBLE_MS = 1000
 export const DEKE_COOLDOWN_MS = 10000

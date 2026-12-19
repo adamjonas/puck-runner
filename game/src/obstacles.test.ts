@@ -179,7 +179,7 @@ describe('updateObstacles', () => {
     const state = makePlayingState()
     const obs = placeObstacle(state, { y: 0.3, lane: 'center', type: 'boards' })
 
-    updateObstacles(state, 100, 800)
+    updateObstacles(state, 100)
     expect(obs.y).toBeGreaterThan(0.3)
   })
 
@@ -188,7 +188,7 @@ describe('updateObstacles', () => {
     const obs = placeObstacle(state, { y: 1.19, lane: 'center', type: 'boards' })
 
     // Large dt to push past 1.2
-    updateObstacles(state, 500, 800)
+    updateObstacles(state, 500)
     expect(obs.active).toBe(false)
   })
 
@@ -198,7 +198,7 @@ describe('updateObstacles', () => {
     obs.y = 0.5
     obs.active = false
 
-    updateObstacles(state, 100, 800)
+    updateObstacles(state, 100)
     expect(obs.y).toBe(0.5) // unchanged
   })
 
@@ -215,7 +215,7 @@ describe('updateObstacles', () => {
     })
 
     const initialX = obs.movingX
-    updateObstacles(state, 100, 800)
+    updateObstacles(state, 100)
 
     expect(obs.movingX).toBeGreaterThan(initialX)
   })
@@ -232,7 +232,7 @@ describe('updateObstacles', () => {
       movingSpeed: 0.01, // fast enough to overshoot in one step
     })
 
-    updateObstacles(state, 100, 800)
+    updateObstacles(state, 100)
     expect(obs.movingX).toBe(0.8) // clamped to target
   })
 })

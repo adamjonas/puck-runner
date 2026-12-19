@@ -168,6 +168,11 @@ export class GameState {
     return getCurrentSpeed(this.speed)
   }
 
+  /** World-space travel for this frame, shared by physics and rendering. */
+  scrollDistance(dtMs: number): number {
+    return this.currentSpeed * dtMs / 1000
+  }
+
   /** Deke unlocks after 60 seconds of play */
   static readonly DEKE_UNLOCK_MS = DEKE_UNLOCK_MS_VALUE
 

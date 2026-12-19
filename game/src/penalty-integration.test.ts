@@ -19,7 +19,7 @@ describe('penalty shot controls', () => {
     state = new GameState()
     input = new InputManager(state)
     input.setupKeyboard()
-    runtime = new GameRuntime(state, { clientHeight: 720 }, {
+    runtime = new GameRuntime(state, {
       input, scoring, tutorial, announcer: { announce: vi.fn(), update: vi.fn() },
     })
   })

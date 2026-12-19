@@ -46,13 +46,13 @@ export class TutorialSession {
     this.state.resetWorldObjects()
   }
 
-  update(now: number, dt: number, viewportHeight: number): void {
+  update(now: number, dt: number): void {
     this.state.speed = getTutorialStepSpeed(this.tutorial.getStep())
     this.state.elapsed = now - this.state.startTime
     this.state.updatePosition(dt)
 
-    updateObstacles(this.state, dt, viewportHeight)
-    updateCoins(this.state, dt, viewportHeight)
+    updateObstacles(this.state, dt)
+    updateCoins(this.state, dt)
 
     this.state.tutorialText = this.tutorial.getOverlayText()
     this.tutorial.onLaneVisited(this.state.lane)

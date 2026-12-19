@@ -31,7 +31,7 @@ export class SceneMotion {
   private impactTime = -Infinity
   private run?: GameState['run']
 
-  update(state: GameState, dt: number, height: number, length: number, reduced: boolean): boolean {
+  update(state: GameState, dt: number, reduced: boolean): boolean {
     const entering = this.previous !== state.screen
     const restart = (this.run !== state.run) || (entering && (state.screen === 'countdown'
       || (state.screen === 'tutorial' && this.previous !== 'paused')
@@ -47,7 +47,7 @@ export class SceneMotion {
 
     this.time += dt
     if (state.screen !== 'countdown') {
-      this.travel = state.currentSpeed * length * dt / Math.max(1, height)
+      this.travel = state.scrollDistance(dt)
       this.distance += this.travel
     }
     this.intro = state.screen === 'countdown' && !reduced ? clamp((state.countdownEnd - state.now) / 3000) ** 2 : 0

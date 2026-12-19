@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { reducedEffects } from './graphics-settings'
 import type { GameState } from './game-state'
-import { LANE_X } from './game-state-config'
+import { LANE_X, RINK_LENGTH } from './game-state-config'
 import { PLAYER_Y } from './collision-geometry'
 import { ObstacleViewPool } from './obstacle-view-pool'
 import { CoinViewPool } from './coin-view-pool'
@@ -13,10 +13,9 @@ import { PenaltyRink } from './penalty-rink'
 import { StickhandleRink } from './stickhandle-rink'
 
 const RINK_W = 30
-const RINK_L = 80
-const FAR_Z = -RINK_L / 2
-const NEAR_Z = RINK_L / 2
-const AVATAR_Z = FAR_Z + PLAYER_Y * RINK_L
+const FAR_Z = -RINK_LENGTH / 2
+const NEAR_Z = RINK_LENGTH / 2
+const AVATAR_Z = FAR_Z + PLAYER_Y * RINK_LENGTH
 const laneX = Object.fromEntries(Object.entries(LANE_X).map(([lane, x]) => [lane, (x - .5) * RINK_W]))
 
 export class Renderer {
@@ -48,7 +47,7 @@ export class Renderer {
     rim.position.set(10, 14, -24)
     this.scene.add(new THREE.HemisphereLight(0xd4edff, 0x6298cf, 1.6), key, rim)
 
-    const world = { scene: this.scene, rinkWidth: RINK_W, rinkLength: RINK_L, farZ: FAR_Z, nearZ: NEAR_Z, laneX }
+    const world = { scene: this.scene, rinkWidth: RINK_W, rinkLength: RINK_LENGTH, farZ: FAR_Z, nearZ: NEAR_Z, laneX }
     this.rinkView = new RinkView(world)
     this.scene.add(this.runner)
     this.avatarView = new AvatarView(this.runner, RINK_W, AVATAR_Z)
@@ -67,7 +66,7 @@ export class Renderer {
       this.particles.reset()
     }
     const motion = this.motion
-    const restart = motion.update(state, dt, this.renderer.domElement.clientHeight || window.innerHeight, RINK_L, reduced)
+    const restart = motion.update(state, dt, reduced)
     if (state.screen === 'title' || state.screen === 'calibrating') return
     const frozen = state.screen === 'paused' || state.screen === 'game_over' ||
       state.penalty?.phase === 'complete' || state.stickhandle?.phase === 'complete'
@@ -120,7 +119,7 @@ export class Renderer {
     const w = Math.max(1, window.innerWidth), h = Math.max(1, window.innerHeight)
     this.camera.aspect = w / h
     this.camera.updateProjectionMatrix()
-    // Cap very dense displays without changing the CSS-pixel units used by gameplay.
+    // Bound the GPU cost of dense displays. Gameplay runs in world units.
     const budget = this.lowEffects ? 2_100_000 : 4_200_000
     const dpr = Math.min(window.devicePixelRatio || 1, this.lowEffects ? 1 : 2, Math.sqrt(budget / (w * h)))
     this.renderer.setPixelRatio(dpr)

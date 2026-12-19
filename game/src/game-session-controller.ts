@@ -28,7 +28,7 @@ export class GameSessionController {
   private audioReady = false
   private lastTime = performance.now()
 
-  constructor(private readonly canvas: HTMLCanvasElement) {
+  constructor(canvas: HTMLCanvasElement) {
     this.state = new GameState()
     this.state.cameraFacingPlayer = cameraFacingPlayer()
     this.renderer = new Renderer(canvas)
@@ -42,7 +42,7 @@ export class GameSessionController {
     })
     this.scoring = new RunScoringSystem(this.state, this.announcer)
     this.tutorial = new TutorialSession(this.state, this.announcer)
-    this.runtime = new GameRuntime(this.state, canvas, {
+    this.runtime = new GameRuntime(this.state, {
       announcer: this.announcer,
       input: this.input,
       scoring: this.scoring,

@@ -31,7 +31,6 @@ export class GameRuntime {
 
   constructor(
     private readonly state: GameState,
-    private readonly canvas: Pick<HTMLCanvasElement, 'clientHeight'>,
     private readonly deps: GameRuntimeDependencies,
   ) {}
 
@@ -45,7 +44,6 @@ export class GameRuntime {
     }
     this.deps.input.processBufferedInput(now)
     this.deps.input.updateInterpolatedPosition(now)
-    const viewportHeight = this.canvas.clientHeight || window.innerHeight || 1
 
     if (this.state.screen === 'stickhandle') {
       this.updateStickhandle(now, dt)
@@ -61,7 +59,7 @@ export class GameRuntime {
 
     if (this.state.screen === 'tutorial') {
       if (this.shouldPauseForLostTracking(now)) this.pause(now, 'tutorial')
-      else this.deps.tutorial.update(now, dt, viewportHeight)
+      else this.deps.tutorial.update(now, dt)
       this.finalizeFrame(now)
       return
     }
@@ -71,7 +69,7 @@ export class GameRuntime {
     }
 
     if (this.state.screen === 'playing') {
-      this.updatePlaying(now, dt, viewportHeight)
+      this.updatePlaying(now, dt)
     }
 
     if (this.state.screen === 'paused') {
@@ -102,7 +100,7 @@ export class GameRuntime {
     }
   }
 
-  private updatePlaying(now: number, dt: number, viewportHeight: number): void {
+  private updatePlaying(now: number, dt: number): void {
     this.state.elapsed = now - this.state.startTime
     this.state.updateSpeed()
 
@@ -114,9 +112,9 @@ export class GameRuntime {
     this.state.updatePosition(dt)
 
     spawnObstacle(this.state, now)
-    updateObstacles(this.state, dt, viewportHeight)
+    updateObstacles(this.state, dt)
     spawnCoins(this.state, now)
-    updateCoins(this.state, dt, viewportHeight)
+    updateCoins(this.state, dt)
     this.deps.scoring.update(now, checkCollisions(this.state, now))
   }
 

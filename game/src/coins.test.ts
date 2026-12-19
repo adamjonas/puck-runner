@@ -119,7 +119,7 @@ describe('updateCoins', () => {
     const state = makePlayingState()
     const coin = placeCoin(state, { y: 0.3, lane: 'center' })
 
-    updateCoins(state, 100, 800)
+    updateCoins(state, 100)
     expect(coin.y).toBeGreaterThan(0.3)
   })
 
@@ -128,7 +128,7 @@ describe('updateCoins', () => {
     const coin = placeCoin(state, { y: 1.19, lane: 'center' })
 
     // Large dt to push past 1.2
-    updateCoins(state, 500, 800)
+    updateCoins(state, 500)
     expect(coin.active).toBe(false)
   })
 
@@ -138,7 +138,7 @@ describe('updateCoins', () => {
     coin.y = 0.5
     coin.active = false
 
-    updateCoins(state, 100, 800)
+    updateCoins(state, 100)
     expect(coin.y).toBe(0.5) // unchanged
   })
 })
