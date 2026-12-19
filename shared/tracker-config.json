@@ -16,6 +16,9 @@
   },
   "messageTypes": {
     "input": "input",
-    "state": "state"
+    "trackerConnected": "tracker_connected",
+    "trackerDisconnected": "tracker_disconnected",
+    "clockSyncRequest": "clock_sync_request",
+    "clockSyncResponse": "clock_sync_response"
   }
 }

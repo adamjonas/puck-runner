@@ -1,4 +1,5 @@
-import type { Lane, GameScreenState, TrackingInput } from '@shared/protocol'
+import type { Lane, TrackingInput } from '@shared/protocol'
+import type { GameScreenState } from './game-state-types'
 import { TRACKED_MOVE_MS } from './runtime-config'
 import {
   BASE_SCROLL_SPEED as BASE_SCROLL_SPEED_VALUE,

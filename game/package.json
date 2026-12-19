@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc && vite build",
+    "build": "npm run check:shared-config && tsc && vite build",
+    "check:shared-config": "node scripts/generate-shared-swift-config.mjs --check",
     "preview": "vite preview",
     "test": "vitest",
     "test:run": "vitest run",

@@ -52,10 +52,9 @@ enum TrackingPipeline {
         timing: DetectionTiming
     ) -> TrackingMessage {
         TrackingMessage(
-            type: SharedTrackerConfig.MessageTypes.input,
             ts: Int64(Date().timeIntervalSince1970 * 1000),
             raw: .init(x: position.x, y: position.y),
-            lane: classifier.currentLane.rawValue,
+            lane: classifier.currentLane,
             deke: classifier.isDekeActive,
             // Older clients also stop gameplay while a new area is being set up.
             confidence: pause == nil ? confidence : 0,

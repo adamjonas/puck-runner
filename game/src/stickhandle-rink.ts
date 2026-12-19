@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { LANE_BOUNDARIES } from '@shared/protocol'
+import { laneBoundaries } from '@shared/tracker-config.json'
 import { createPuckBody } from './avatar-view'
 import { PUCK_HEIGHT } from './penalty-motion'
 import { shootingStick, puckHalo } from './penalty-rink'
@@ -40,7 +40,7 @@ export function stickhandleCamera(camera: THREE.PerspectiveCamera): void {
 // The practice markings sit under the rubber and its contact shadow. Derive
 // their inner edges from the same lane thresholds used on the phone.
 function paintZone(side: -1 | 1) {
-  const edge = puckX(side === -1 ? LANE_BOUNDARIES.leftMax : LANE_BOUNDARIES.rightMin)
+  const edge = puckX(side === -1 ? laneBoundaries.leftMax : laneBoundaries.rightMin)
   const width = WIDTH / 2 - Math.abs(edge)
   const x = (edge + side * WIDTH / 2) / 2
   const ink = paintTexture(512, 768, ctx => {
@@ -96,7 +96,7 @@ function paintZone(side: -1 | 1) {
 }
 
 function centerMarks() {
-  const width = puckX(LANE_BOUNDARIES.rightMin) - puckX(LANE_BOUNDARIES.leftMax)
+  const width = puckX(laneBoundaries.rightMin) - puckX(laneBoundaries.leftMax)
   const map = paintTexture(512, 768, ctx => {
     ctx.strokeStyle = '#2a719b86'
     ctx.lineWidth = 6

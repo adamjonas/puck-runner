@@ -1,3 +1,4 @@
+import { MESSAGE_TYPES } from '@shared/protocol'
 import type { ClockSyncResponseMessage, TrackingInput } from '@shared/protocol'
 
 const object = (value: unknown): value is Record<string, unknown> =>
@@ -8,7 +9,7 @@ const nonnegative = (value: unknown): value is number => finite(value) && value 
 
 /** Validate at the trust boundary before malformed measurements can poison filters/state. */
 export function isTrackingInput(value: unknown): value is TrackingInput {
-  if (!object(value) || value.type !== 'input' || !nonnegative(value.ts)
+  if (!object(value) || value.type !== MESSAGE_TYPES.input || !nonnegative(value.ts)
     || !object(value.raw) || !unit(value.raw.x) || !unit(value.raw.y)
     || typeof value.lane !== 'string' || !['left', 'center', 'right'].includes(value.lane)
     || typeof value.deke !== 'boolean' || !unit(value.confidence)
@@ -31,6 +32,6 @@ export function isTrackingInput(value: unknown): value is TrackingInput {
 }
 
 export function isClockSyncResponse(value: unknown): value is ClockSyncResponseMessage {
-  return object(value) && value.type === 'clock_sync_response'
+  return object(value) && value.type === MESSAGE_TYPES.clockSyncResponse
     && nonnegative(value.t1) && nonnegative(value.t2)
 }

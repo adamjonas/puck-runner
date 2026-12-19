@@ -1,3 +1,4 @@
+import { MESSAGE_TYPES } from '@shared/protocol'
 import type {
   ClockSyncRequestMessage,
   ClockSyncResponseMessage,
@@ -59,7 +60,7 @@ export class LatencyProfiler {
 
   createClockSyncRequest(now: number): ClockSyncRequestMessage {
     return {
-      type: 'clock_sync_request',
+      type: MESSAGE_TYPES.clockSyncRequest,
       t1: now,
     }
   }

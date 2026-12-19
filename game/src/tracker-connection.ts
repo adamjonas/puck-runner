@@ -1,4 +1,5 @@
 import {
+  MESSAGE_TYPES,
   WS_ENDPOINTS,
   type ClockSyncRequestMessage,
   type ClockSyncResponseMessage,
@@ -51,9 +52,9 @@ export class TrackerConnection {
           this.handlers.onTrackingInput(msg, recvTs)
         } else if (isClockSyncResponse(msg)) {
           this.handlers.onClockSyncResponse(msg, recvTs)
-        } else if (msg?.type === 'tracker_connected') {
+        } else if (msg?.type === MESSAGE_TYPES.trackerConnected) {
           this.handlers.onTrackerConnected()
-        } else if (msg?.type === 'tracker_disconnected') {
+        } else if (msg?.type === MESSAGE_TYPES.trackerDisconnected) {
           this.handlers.onTrackerDisconnected()
         }
       } catch {

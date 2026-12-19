@@ -266,3 +266,26 @@ for fps in [30, 60, 120] {
 }
 #endif
 print("PASS: \(checks) total checks including in-lane touch counting")
+
+let clockRequest = ClockSyncRequestMessage.parse(#"{"type":"clock_sync_request","t1":301.25}"#)
+check(clockRequest?.t1 == 301.25, "clock requests preserve browser precision")
+for invalid in [#"{"type":"clock_sync_request","t1":-1}"#, #"{"type":"clock_sync_request","t1":true}"#,
+                #"{"type":"clock_sync_response","t1":3}"#, #"{"type":"state"}"#, "bad json"] {
+    check(ClockSyncRequestMessage.parse(invalid) == nil, "ignore invalid or unsupported requests")
+}
+func wireFields(_ message: some Encodable) throws -> [String: Any] {
+    let data = try JSONEncoder().encode(message)
+    return try JSONSerialization.jsonObject(with: data) as! [String: Any]
+}
+let reply = try wireFields(ClockSyncResponseMessage(t1: 1, t2: 3.5))
+check(reply["type"] as? String == "clock_sync_response" && reply["t2"] as? Double == 3.5, "clock reply wire format")
+let input = try wireFields(TrackingMessage(
+    ts: 100, raw: .init(x: 0.2, y: 0.8), lane: .left, deke: false, confidence: 0.9,
+    trackingPause: nil, cameraConfidence: nil, playerView: true,
+    stickhandling: .init(active: true, cooldown: false, frequency: 2, amplitude: 0.1, touches: 16),
+    debugTiming: .init(frameId: 1, captureTs: 1, detectDoneTs: 1.2, sendTs: 1.5)
+))
+check(input["type"] as? String == "input" && input["lane"] as? String == "left", "input message encodes a lane name")
+check(input["playerView"] as? Bool == true && input["trackingPause"] == nil, "player view and missing pause fields")
+check((input["stickhandling"] as? [String: Any])?["touches"] as? Int == 16, "input encodes the touch counter")
+print("PASS: \(checks) total checks including tracker wire format")

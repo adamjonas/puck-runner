@@ -2,34 +2,53 @@ import { mkdirSync, createWriteStream, type WriteStream } from 'node:fs'
 import path from 'node:path'
 import type { Plugin, ViteDevServer } from 'vite'
 import { WebSocketServer, WebSocket } from 'ws'
-import trackerConfig from '../../shared/tracker-config.json'
+import { MESSAGE_TYPES, WS_ENDPOINTS, type TrackerStatusMessage } from '../../shared/protocol'
 
-const {
-  webSocket: { port, trackerPath, gamePath },
-} = trackerConfig
+const { trackerPath, gamePath } = WS_ENDPOINTS
+const connected = JSON.stringify({ type: MESSAGE_TYPES.trackerConnected } satisfies TrackerStatusMessage)
+const disconnected = JSON.stringify({ type: MESSAGE_TYPES.trackerDisconnected } satisfies TrackerStatusMessage)
 
-/**
- * Vite plugin that runs a WebSocket relay server.
- *
- * Architecture:
- *   iPhone (tracker) ──WS──▶ Vite server ──WS──▶ Browser (game)
- *
- * The iPhone connects as a "tracker" client.
- * The browser connects as a "game" client.
- * Input messages from trackers are relayed to all game clients.
- * State messages from game clients are relayed to all trackers.
- */
-export function wsRelayPlugin(): Plugin {
-  let wss: WebSocketServer | null = null
+function broadcast(peers: Set<WebSocket>, text: string): void {
+  for (const peer of peers) {
+    if (peer.readyState === WebSocket.OPEN) peer.send(text)
+  }
+}
+
+/** Tracker input and clock replies go to displays. Clock requests take the reverse path. */
+export function createRelay(log?: WriteStream) {
   const trackers = new Set<WebSocket>()
   const games = new Set<WebSocket>()
+
+  return (ws: WebSocket, role: 'tracker' | 'game'): void => {
+    const tracker = role === 'tracker'
+    const clients = tracker ? trackers : games
+    const peers = tracker ? games : trackers
+    clients.add(ws)
+    if (tracker && trackers.size === 1) broadcast(games, connected)
+    if (!tracker && trackers.size) ws.send(connected)
+
+    // Keep an interrupted client from taking down the relay. Cleanup runs on close.
+    ws.on('error', () => ws.terminate())
+    ws.on('message', data => {
+      const text = data.toString()
+      if (tracker) log?.write(text + '\n')
+      broadcast(peers, text)
+    })
+    ws.once('close', () => {
+      clients.delete(ws)
+      if (tracker && !trackers.size) broadcast(games, disconnected)
+    })
+  }
+}
+
+export function wsRelayPlugin(): Plugin {
   const shouldRecordTracking = process.env.RECORD_TRACKING === '1'
-  let trackingLog: WriteStream | null = null
 
   return {
     name: 'ws-relay',
 
     configureServer(server: ViteDevServer) {
+      let trackingLog: WriteStream | undefined
       if (shouldRecordTracking) {
         const recordingsDir = path.resolve(process.cwd(), 'recordings')
         mkdirSync(recordingsDir, { recursive: true })
@@ -40,79 +59,18 @@ export function wsRelayPlugin(): Plugin {
         console.log(`[ws-relay] Recording tracker messages to ${recordingPath}`)
       }
 
-      // Attach WS server to Vite's HTTP server
-      wss = new WebSocketServer({ noServer: true })
-
+      const relay = createRelay(trackingLog)
+      const wss = new WebSocketServer({ noServer: true })
       server.httpServer?.on('upgrade', (request, socket, head) => {
-        const url = new URL(request.url || '', `http://${request.headers.host}`)
-
-        if (url.pathname === trackerPath) {
-          wss!.handleUpgrade(request, socket, head, (ws) => {
-            wss!.emit('connection', ws, request, 'tracker')
-          })
-        } else if (url.pathname === gamePath) {
-          wss!.handleUpgrade(request, socket, head, (ws) => {
-            wss!.emit('connection', ws, request, 'game')
-          })
-        }
-        // Let Vite's own HMR WebSocket handle other paths
+        const path = request.url?.split('?', 1)[0]
+        // Leave Vite's hot reload socket alone.
+        if (path !== trackerPath && path !== gamePath) return
+        wss.handleUpgrade(request, socket, head, ws => relay(ws, path === trackerPath ? 'tracker' : 'game'))
       })
-
-      wss.on('connection', (ws: WebSocket, _request: unknown, role: string) => {
-        if (role === 'tracker') {
-          trackers.add(ws)
-          console.log(`[ws-relay] Tracker connected (${trackers.size} tracker(s))`)
-
-          ws.on('message', (data) => {
-            // Relay tracker input to all game clients
-            const msg = data.toString()
-            trackingLog?.write(`${msg}\n`)
-            for (const game of games) {
-              if (game.readyState === WebSocket.OPEN) {
-                game.send(msg)
-              }
-            }
-          })
-
-          ws.on('close', () => {
-            trackers.delete(ws)
-            console.log(`[ws-relay] Tracker disconnected (${trackers.size} tracker(s))`)
-            // Notify games that tracker disconnected
-            for (const game of games) {
-              if (game.readyState === WebSocket.OPEN) {
-                game.send(JSON.stringify({ type: 'tracker_disconnected' }))
-              }
-            }
-          })
-        } else if (role === 'game') {
-          games.add(ws)
-          console.log(`[ws-relay] Game connected (${games.size} game(s))`)
-
-          ws.on('message', (data) => {
-            // Relay game state to all trackers
-            const msg = data.toString()
-            for (const tracker of trackers) {
-              if (tracker.readyState === WebSocket.OPEN) {
-                tracker.send(msg)
-              }
-            }
-          })
-
-          ws.on('close', () => {
-            games.delete(ws)
-            console.log(`[ws-relay] Game disconnected (${games.size} game(s))`)
-          })
-
-          // If a tracker is already connected, notify the new game client
-          if (trackers.size > 0) {
-            ws.send(JSON.stringify({ type: 'tracker_connected' }))
-          }
-        }
+      server.httpServer?.once('close', () => {
+        for (const client of wss.clients) client.terminate()
+        wss.close()
       })
-
-      console.log('[ws-relay] WebSocket relay ready')
-      console.log(`[ws-relay]   Tracker endpoint: ws://<host>:${port}${trackerPath}`)
-      console.log(`[ws-relay]   Game endpoint:    ws://<host>:${port}${gamePath}`)
     },
   }
 }

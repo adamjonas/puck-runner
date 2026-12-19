@@ -134,7 +134,7 @@ final class WebSocketManager: ObservableObject {
         self.webSocketTask = task
         task.resume()
 
-        // Start listening for messages (to detect disconnection and receive game state)
+        // Keep receiving clock requests and detect a relay disconnect.
         listenForMessages()
 
         // Confirm connection by sending a ping
@@ -170,25 +170,15 @@ final class WebSocketManager: ObservableObject {
     }
 
     private func handleReceivedMessage(_ text: String) {
-        if let data = text.data(using: .utf8),
-           let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-           let type = object["type"] as? String,
-           type == "clock_sync_request",
-           let t1Value = object["t1"] as? NSNumber {
-            sendClockSyncResponse(t1: t1Value.doubleValue)
-            return
+        if let request = ClockSyncRequestMessage.parse(text) {
+            sendClockSyncResponse(t1: request.t1)
         }
-
-        #if DEBUG
-        print("[WebSocket] Received: \(text.prefix(100))")
-        #endif
     }
 
     private func sendClockSyncResponse(t1: Double) {
         guard connectionState == .connected, let task = webSocketTask, t1.isFinite else { return }
 
         let response = ClockSyncResponseMessage(
-            type: "clock_sync_response",
             t1: t1,
             t2: currentUptimeMs()
         )
@@ -238,46 +228,4 @@ final class WebSocketManager: ObservableObject {
             self?.establishConnection()
         }
     }
-}
-
-// MARK: - TrackingMessage (mirrors protocol.ts TrackingInput)
-
-struct TrackingMessage: Codable {
-    let type: String
-    let ts: Int64
-    let raw: RawPosition
-    let lane: String
-    let deke: Bool
-    let confidence: Double
-    let trackingPause: TrackingPause?
-    let cameraConfidence: Double?
-    let playerView: Bool
-    let stickhandling: Stickhandling
-    var debugTiming: DebugTiming?
-
-    struct RawPosition: Codable {
-        let x: Double
-        let y: Double
-    }
-
-    struct Stickhandling: Codable {
-        let active: Bool
-        let cooldown: Bool
-        let frequency: Double
-        let amplitude: Double
-        let touches: Int
-    }
-
-    struct DebugTiming: Codable {
-        let frameId: Int64
-        let captureTs: Double
-        let detectDoneTs: Double
-        var sendTs: Double
-    }
-}
-
-struct ClockSyncResponseMessage: Codable {
-    let type: String
-    let t1: Double
-    let t2: Double
 }

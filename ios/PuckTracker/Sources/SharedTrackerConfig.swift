@@ -2,7 +2,6 @@
 // Do not edit by hand.
 
 import Foundation
-import CoreGraphics
 
 enum SharedTrackerConfig {
     enum LaneBoundaries {
@@ -25,6 +24,9 @@ enum SharedTrackerConfig {
 
     enum MessageTypes {
         static let input = "input"
-        static let state = "state"
+        static let trackerConnected = "tracker_connected"
+        static let trackerDisconnected = "tracker_disconnected"
+        static let clockSyncRequest = "clock_sync_request"
+        static let clockSyncResponse = "clock_sync_response"
     }
 }

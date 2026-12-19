@@ -1,4 +1,5 @@
-import type { Lane, GameScreenState } from '@shared/protocol'
+import type { Lane } from '@shared/protocol'
+import type { GameScreenState } from './game-state-types'
 import {
   STICKHANDLING_GRACE_MS,
   TRACKING_CONFIDENCE_MIN,

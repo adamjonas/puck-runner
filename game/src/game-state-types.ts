@@ -1,5 +1,16 @@
 import type { Lane } from '@shared/protocol'
 
+export type GameScreenState =
+  | 'title'
+  | 'calibrating'
+  | 'countdown'
+  | 'playing'
+  | 'penalty'
+  | 'stickhandle'
+  | 'paused'
+  | 'game_over'
+  | 'tutorial'
+
 export interface Obstacle {
   lane: Lane
   y: number

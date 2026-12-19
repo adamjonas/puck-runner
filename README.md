@@ -135,14 +135,14 @@ The XcodeGen configuration optimizes Swift in device test builds so the detector
 
 The game and tracker share lane boundaries, deke thresholds, WebSocket paths, and message type constants through [`shared/tracker-config.json`](./shared/tracker-config.json).
 
-When that config changes, regenerate the Swift mirror:
+After editing the config, regenerate the shared constants.
 
 ```bash
 cd game
 npm run generate:shared-config
 ```
 
-This updates [`SharedTrackerConfig.swift`](./ios/PuckTracker/Sources/SharedTrackerConfig.swift).
+This updates [`SharedTrackerConfig.swift`](./ios/PuckTracker/Sources/SharedTrackerConfig.swift) and the [TypeScript message names](./shared/message-types.ts). `npm run check:shared-config` checks both outputs and also runs as part of `npm run build`. PuckTracker sends positions and clock replies. Displays send clock requests. The relay announces when the first tracker connects or the last one disconnects.
 
 ## Notes
 

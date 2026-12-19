@@ -1,7 +1,8 @@
 import trackerConfig from './tracker-config.json'
+import { MESSAGE_TYPES } from './message-types'
 
-// Shared protocol types for WebSocket messages between iPhone tracker and game display.
-// iPhone mirrors these types manually in Swift — this file is the single source of truth.
+export { MESSAGE_TYPES }
+export const WS_ENDPOINTS = trackerConfig.webSocket
 
 export interface TrackingDebugTiming {
   frameId: number
@@ -10,9 +11,9 @@ export interface TrackingDebugTiming {
   sendTs: number
 }
 
-/** iPhone → Game: tracking input at 30Hz */
+/** iPhone → Game: tracking input at camera cadence */
 export interface TrackingInput {
-  type: 'input'
+  type: typeof MESSAGE_TYPES.input
   ts: number
   raw: { x: number; y: number }
   lane: Lane
@@ -34,59 +35,27 @@ export interface TrackingInput {
   debugTiming?: TrackingDebugTiming
 }
 
-/** Game → iPhone: state updates */
-export interface GameStateMessage {
-  type: 'state'
-  state: GameScreenState
-  score: number
-  event?: GameEvent
-}
-
 /** Browser → iPhone: estimate browser/phone monotonic clock offset */
 export interface ClockSyncRequestMessage {
-  type: 'clock_sync_request'
+  type: typeof MESSAGE_TYPES.clockSyncRequest
   t1: number
 }
 
 /** iPhone → Browser: immediate response with phone receive timestamp */
 export interface ClockSyncResponseMessage {
-  type: 'clock_sync_response'
+  type: typeof MESSAGE_TYPES.clockSyncResponse
   t1: number
   t2: number
 }
 
 export type Lane = 'left' | 'center' | 'right'
 
-export type GameScreenState =
-  | 'title'
-  | 'calibrating'
-  | 'countdown'
-  | 'playing'
-  | 'penalty'
-  | 'stickhandle'
-  | 'paused'
-  | 'game_over'
-  | 'tutorial'
-
-export type GameEvent =
-  | 'coin_collected'
-  | 'obstacle_hit'
-  | 'deke_success'
-  | 'combo_triggered'
-  | 'new_high_score'
-
-/** Lane boundary constants (shared between tracker and game) */
-export const LANE_BOUNDARIES = trackerConfig.laneBoundaries
-
-/** Deke zone thresholds (Y-axis, hysteresis) */
-export const DEKE_THRESHOLDS = trackerConfig.dekeThresholds
-
-export const WS_ENDPOINTS = trackerConfig.webSocket
-
-export const MESSAGE_TYPES = trackerConfig.messageTypes
+export type TrackerStatusMessage =
+  | { type: typeof MESSAGE_TYPES.trackerConnected }
+  | { type: typeof MESSAGE_TYPES.trackerDisconnected }
 
 export type ServerMessage =
   | TrackingInput
-  | GameStateMessage
+  | TrackerStatusMessage
   | ClockSyncRequestMessage
   | ClockSyncResponseMessage
