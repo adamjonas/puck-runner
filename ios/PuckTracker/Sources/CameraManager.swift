@@ -1,5 +1,6 @@
 import AVFoundation
 import UIKit
+import CoreMotion
 
 func currentUptimeMs() -> Double {
     ProcessInfo.processInfo.systemUptime * 1000
@@ -17,9 +18,16 @@ final class CameraManager: NSObject, ObservableObject {
 
     @Published var permissionStatus: AVAuthorizationStatus = AVCaptureDevice.authorizationStatus(for: .video)
     @Published var isRunning = false
+    @Published var isCameraMoving = false
+    private let motion = CMMotionManager()
 
     /// Called on each captured frame with the pixel buffer. Set by ContentView to wire into BallDetector.
-    var onFrame: ((CapturedFrame) -> Void)?
+    private let callbackLock = NSLock()
+    private var frameCallback: ((CapturedFrame) -> Void)?
+    var onFrame: ((CapturedFrame) -> Void)? {
+        get { callbackLock.lock(); defer { callbackLock.unlock() }; return frameCallback }
+        set { callbackLock.lock(); frameCallback = newValue; callbackLock.unlock() }
+    }
 
     private let sessionQueue = DispatchQueue(label: "com.pucktracker.camera", qos: .userInitiated)
     private var isConfigured = false
@@ -53,18 +61,15 @@ final class CameraManager: NSObject, ObservableObject {
     // MARK: - Session Configuration
 
     private func configureAndStart() {
-        guard !isConfigured else {
-            startSession()
-            return
-        }
-
         sessionQueue.async { [weak self] in
-            self?.configureSession()
-            self?.startSession()
+            guard let self else { return }
+            if !self.isConfigured { self.configureSession() }
+            self.startSession()
         }
     }
 
     private func configureSession() {
+        guard !isConfigured else { return }
         session.beginConfiguration()
         defer { session.commitConfiguration() }
 
@@ -77,29 +82,9 @@ final class CameraManager: NSObject, ObservableObject {
         }
 
         do {
-            // Lock for configuration to set frame rate
-            try camera.lockForConfiguration()
-            let maxSupportedFPS = camera.activeFormat.videoSupportedFrameRateRanges
-                .map(\.maxFrameRate)
-                .max() ?? 30
-            let preferredFPS: Int32 = maxSupportedFPS >= 60 ? 60 : 30
-            let targetFPS = CMTimeMake(value: 1, timescale: preferredFPS)
-            camera.activeVideoMinFrameDuration = targetFPS
-            camera.activeVideoMaxFrameDuration = targetFPS
-            // Disable auto-focus hunting (fixed focus is more stable for tracking)
-            if camera.isFocusModeSupported(.continuousAutoFocus) {
-                camera.focusMode = .continuousAutoFocus
-            }
-            // Lock exposure for consistent detection
-            if camera.isExposureModeSupported(.continuousAutoExposure) {
-                camera.exposureMode = .continuousAutoExposure
-            }
-            camera.unlockForConfiguration()
-
             let input = try AVCaptureDeviceInput(device: camera)
-            if session.canAddInput(input) {
-                session.addInput(input)
-            }
+            guard session.canAddInput(input) else { return }
+            session.addInput(input)
         } catch {
             print("[CameraManager] Failed to configure camera: \(error)")
             return
@@ -113,15 +98,20 @@ final class CameraManager: NSObject, ObservableObject {
         output.alwaysDiscardsLateVideoFrames = true
         output.setSampleBufferDelegate(self, queue: sessionQueue)
 
-        if session.canAddOutput(output) {
-            session.addOutput(output)
+        guard session.canAddOutput(output) else {
+            for input in session.inputs { session.removeInput(input) }
+            return
         }
+        session.addOutput(output)
 
         // Keep captured buffers in portrait camera space.
         // The detector and preview each rotate into the app's landscape coordinate space explicitly.
         if let connection = output.connection(with: .video) {
             if connection.isVideoOrientationSupported {
                 connection.videoOrientation = .portrait
+            }
+            if connection.isVideoStabilizationSupported {
+                connection.preferredVideoStabilizationMode = .off
             }
         }
 
@@ -130,10 +120,59 @@ final class CameraManager: NSObject, ObservableObject {
 
     func startSession() {
         sessionQueue.async { [weak self] in
-            guard let self, !self.session.isRunning else { return }
+            guard let self, self.isConfigured, !self.session.isRunning else { return }
+            // Configure the negotiated format after committing the session preset.
+            if let camera = (self.session.inputs.first as? AVCaptureDeviceInput)?.device {
+                do {
+                    try camera.lockForConfiguration()
+                    defer { camera.unlockForConfiguration() }
+                    // The 720p preset can choose a 30 Hz format on a camera
+                    // with a separate 60 Hz format at the same resolution.
+                    func supports(_ format: AVCaptureDevice.Format, _ fps: Double) -> Bool {
+                        format.videoSupportedFrameRateRanges.contains { $0.minFrameRate <= fps && fps <= $0.maxFrameRate }
+                    }
+                    if !supports(camera.activeFormat, 60),
+                       self.session.canSetSessionPreset(.inputPriority),
+                       let fast = camera.formats.first(where: { format in
+                           let size = CMVideoFormatDescriptionGetDimensions(format.formatDescription)
+                           return size.width == 1280 && size.height == 720 && supports(format, 60)
+                       }) {
+                        self.session.sessionPreset = .inputPriority
+                        camera.activeFormat = fast
+                    }
+                    if let fps = [60.0, 30.0].first(where: { fps in
+                        supports(camera.activeFormat, fps)
+                    }) {
+                        let duration = CMTime(value: 1, timescale: Int32(fps))
+                        camera.activeVideoMinFrameDuration = duration
+                        camera.activeVideoMaxFrameDuration = duration
+                    }
+                    if camera.isFocusModeSupported(.continuousAutoFocus) {
+                        camera.focusMode = .continuousAutoFocus
+                    }
+                    if camera.isExposureModeSupported(.continuousAutoExposure) {
+                        camera.exposureMode = .continuousAutoExposure
+                    }
+                } catch { print("[CameraManager] Camera tuning failed: \(error)") }
+            }
             self.session.startRunning()
             DispatchQueue.main.async {
                 self.isRunning = true
+                if self.motion.isGyroAvailable {
+                    self.motion.gyroUpdateInterval = 0.1
+                    var movingSince: TimeInterval?
+                    self.motion.startGyroUpdates(to: .main) { [weak self] data, _ in
+                        guard let data else { return }
+                        let rate = data.rotationRate
+                        if sqrt(rate.x * rate.x + rate.y * rate.y + rate.z * rate.z) > 0.12 {
+                            movingSince = movingSince ?? data.timestamp
+                            self?.isCameraMoving = data.timestamp - movingSince! >= 0.25
+                        } else {
+                            movingSince = nil
+                            self?.isCameraMoving = false
+                        }
+                    }
+                }
             }
         }
     }
@@ -144,6 +183,8 @@ final class CameraManager: NSObject, ObservableObject {
             self.session.stopRunning()
             DispatchQueue.main.async {
                 self.isRunning = false
+                self.motion.stopGyroUpdates()
+                self.isCameraMoving = false
             }
         }
     }
@@ -158,10 +199,13 @@ extension CameraManager: AVCaptureVideoDataOutputSampleBufferDelegate {
         from connection: AVCaptureConnection
     ) {
         guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
+        let now = currentUptimeMs()
+        let presentationTime = CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(sampleBuffer)) * 1000
+        let captureTime = presentationTime.isFinite && abs(now - presentationTime) < 1000 ? presentationTime : now
         let capturedFrame = CapturedFrame(
             pixelBuffer: pixelBuffer,
             frameId: nextFrameId,
-            captureTs: currentUptimeMs()
+            captureTs: captureTime
         )
         nextFrameId += 1
         onFrame?(capturedFrame)

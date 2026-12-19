@@ -23,6 +23,7 @@ import {
   resolveSpeedAnnouncements,
   resolveStickhandlingUpdate,
   resolveSurvivalScore,
+  TOUCH_POINTS,
   type ScoringAnnouncement,
 } from './scoring-rules'
 
@@ -118,11 +119,26 @@ export class RunScoringSystem {
   }
 
   private updateStickhandlingScoring(now: number): void {
+    if (this.state.screen !== 'playing') return
+    const simulated = this.state.touchSimulation
+    if (!this.state.trackerConnected && simulated !== null) {
+      const total = Math.floor((now - simulated.since) * 6 / 1000)
+      if (total > simulated.paid) {
+        this.state.pendingTouches += total - simulated.paid
+        simulated.paid = total
+      }
+    }
+    if (now - this.state.lastTouchTime >= 1000) this.state.touchStreak = 0
+    if (this.state.pendingTouches > 0) {
+      this.state.score += this.state.pendingTouches * TOUCH_POINTS
+      this.state.touchStreak += this.state.pendingTouches
+      this.state.lastTouchTime = now
+      this.state.pendingTouches = 0
+    }
+
     const resolution = resolveStickhandlingUpdate({
       screen: this.state.screen,
       stickhandlingActive: this.state.stickhandlingActive,
-      stickhandlingFrequency: this.state.stickhandlingFrequency,
-      lastStickhandlingTick: this.state.run.lastStickhandlingTick,
       stickhandlingStreakStart: this.state.stickhandlingStreakStart,
       silkyMittsAwarded: this.state.silkyMittsAwarded,
       now,
@@ -131,7 +147,6 @@ export class RunScoringSystem {
     if (resolution.scoreDelta > 0) {
       this.state.addScore(resolution.scoreDelta)
     }
-    this.state.run.lastStickhandlingTick = resolution.lastStickhandlingTick
     this.state.silkyMittsAwarded = resolution.silkyMittsAwarded
     if (resolution.comboText !== null && resolution.comboTextUntil !== null) {
       this.state.comboText = resolution.comboText

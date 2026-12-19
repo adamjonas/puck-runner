@@ -4,6 +4,8 @@
  */
 
 export type SoundName =
+  | 'shot'
+  | 'goal'
   | 'coin'
   | 'hit'
   | 'deke'
@@ -31,6 +33,17 @@ export function initAudio(): void {
 }
 
 let muted = false
+let userMuted = false
+
+export function isAudioMuted(): boolean {
+  return userMuted
+}
+
+/** The player's preference survives the temporary mute at the end of a run. */
+export function setAudioMuted(value: boolean): void {
+  userMuted = value
+  if (value && typeof window !== 'undefined') window.speechSynthesis?.cancel()
+}
 
 /** Mute all sound effects. */
 export function muteAudio(): void {
@@ -48,7 +61,7 @@ export function unmuteAudio(): void {
  * the concurrent sound limit has been reached.
  */
 export function playSound(name: SoundName): void {
-  if (muted) return
+  if (muted || userMuted) return
   if (!ctx || activeSounds >= MAX_CONCURRENT) return
 
   activeSounds++
@@ -57,6 +70,12 @@ export function playSound(name: SoundName): void {
   }
 
   switch (name) {
+    case 'shot':
+      playShot(ctx, done)
+      break
+    case 'goal':
+      playGoalHorn(ctx, done)
+      break
     case 'coin':
       playCoin(ctx, done)
       break
@@ -90,6 +109,46 @@ export function playSound(name: SoundName): void {
 // ---------------------------------------------------------------------------
 // Individual sound generators
 // ---------------------------------------------------------------------------
+
+/** A short wooden crack and a lower thump on release. */
+function playShot(ac: AudioContext, done: () => void): void {
+  const now = ac.currentTime
+  const oscillator = ac.createOscillator()
+  const gain = ac.createGain()
+  oscillator.type = 'triangle'
+  oscillator.frequency.setValueAtTime(1350, now)
+  oscillator.frequency.exponentialRampToValueAtTime(98, now + .045)
+  gain.gain.setValueAtTime(.48, now)
+  gain.gain.exponentialRampToValueAtTime(.001, now + .13)
+  oscillator.connect(gain).connect(ac.destination)
+  oscillator.start(now)
+  oscillator.stop(now + .13)
+  oscillator.onended = done
+}
+
+/** Layer three slightly detuned horns behind a low-pass filter. */
+function playGoalHorn(ac: AudioContext, done: () => void): void {
+  const now = ac.currentTime
+  const filter = ac.createBiquadFilter()
+  filter.type = 'lowpass'
+  filter.frequency.value = 1040
+  const gain = ac.createGain()
+  gain.gain.setValueAtTime(.001, now)
+  gain.gain.linearRampToValueAtTime(.102, now + .055)
+  gain.gain.setValueAtTime(.088, now + .53)
+  gain.gain.exponentialRampToValueAtTime(.001, now + 1.04)
+  filter.connect(gain).connect(ac.destination)
+  for (const frequency of [146, 184.5, 220]) {
+    const horn = ac.createOscillator()
+    horn.type = 'sawtooth'
+    horn.frequency.setValueAtTime(frequency * .92, now)
+    horn.frequency.linearRampToValueAtTime(frequency, now + .06)
+    horn.connect(filter)
+    horn.start(now)
+    horn.stop(now + 1.05)
+    if (frequency === 220) horn.onended = done
+  }
+}
 
 /** Short high-pitched blip — 800 Hz sine, 0.1 s */
 function playCoin(ac: AudioContext, done: () => void): void {

@@ -50,6 +50,13 @@ export class LatencyProfiler {
   private phoneToBrowserOffsetMs: number | null = null
   private bestClockSyncRttMs: number | null = null
 
+  resetConnection(): void {
+    this.pending.clear()
+    this.history.length = 0
+    this.phoneToBrowserOffsetMs = null
+    this.bestClockSyncRttMs = null
+  }
+
   createClockSyncRequest(now: number): ClockSyncRequestMessage {
     return {
       type: 'clock_sync_request',
@@ -65,9 +72,18 @@ export class LatencyProfiler {
     const offset = midpoint - message.t2
 
     if (this.bestClockSyncRttMs === null || rtt < this.bestClockSyncRttMs) {
+      // A slow initial handshake can invalidate the early delay estimate.
+      if (this.phoneToBrowserOffsetMs !== null && Math.abs(this.phoneToBrowserOffsetMs - offset) > 10) {
+        this.history.length = 0
+      }
       this.bestClockSyncRttMs = rtt
       this.phoneToBrowserOffsetMs = offset
     }
+  }
+
+  transitTime(input: TrackingInput, recvTs: number): number {
+    if (!input.debugTiming || this.phoneToBrowserOffsetMs === null || (this.bestClockSyncRttMs ?? Infinity) > 100) return 0
+    return Math.max(0, recvTs - (input.debugTiming.sendTs + this.phoneToBrowserOffsetMs))
   }
 
   recordReceived(input: TrackingInput, recvTs: number): void {

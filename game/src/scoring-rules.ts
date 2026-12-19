@@ -31,7 +31,6 @@ export interface CoinCollectionResolution {
 
 export interface StickhandlingResolution {
   scoreDelta: number
-  lastStickhandlingTick: number
   silkyMittsAwarded: boolean
   comboText: string | null
   comboTextUntil: number | null
@@ -124,19 +123,30 @@ export function resolveCoinCollectionEffects(params: {
   }
 }
 
+export const TOUCH_POINTS = 1
+export const MAX_TOUCHES_PER_MESSAGE = 4
+
+export function resolveTouchDelta({ reported, baseline }: {
+  reported: number | undefined
+  baseline: number | null
+}): { paid: number; baseline: number | null } {
+  if (reported === undefined) return { paid: 0, baseline: null }
+  if (baseline === null || reported < baseline) return { paid: 0, baseline: reported }
+  // Consume the full counter even when capping a burst, so a repeated frame pays nothing.
+  return { paid: Math.min(reported - baseline, MAX_TOUCHES_PER_MESSAGE), baseline: reported }
+}
+
 export function resolveStickhandlingUpdate(params: {
   screen: string
   stickhandlingActive: boolean
-  stickhandlingFrequency: number
-  lastStickhandlingTick: number
   stickhandlingStreakStart: number
   silkyMittsAwarded: boolean
   now: number
 }): StickhandlingResolution {
-  if (!(params.stickhandlingActive && params.screen === 'playing')) {
+  if (params.screen !== 'playing' || !params.stickhandlingActive || params.silkyMittsAwarded ||
+      params.stickhandlingStreakStart <= 0 || params.now - params.stickhandlingStreakStart < SILKY_MITTS_THRESHOLD_MS) {
     return {
       scoreDelta: 0,
-      lastStickhandlingTick: params.now,
       silkyMittsAwarded: params.silkyMittsAwarded,
       comboText: null,
       comboTextUntil: null,
@@ -144,37 +154,12 @@ export function resolveStickhandlingUpdate(params: {
     }
   }
 
-  let scoreDelta = 0
-  let lastStickhandlingTick = params.lastStickhandlingTick
-  let silkyMittsAwarded = params.silkyMittsAwarded
-  let comboText: string | null = null
-  let comboTextUntil: number | null = null
-  let sound: SoundName | null = null
-
-  if (params.now - params.lastStickhandlingTick >= 1000) {
-    scoreDelta += params.stickhandlingFrequency >= 4.0 ? 10 : 5
-    lastStickhandlingTick = params.now
-  }
-
-  if (
-    params.stickhandlingStreakStart > 0 &&
-    !silkyMittsAwarded &&
-    params.now - params.stickhandlingStreakStart >= SILKY_MITTS_THRESHOLD_MS
-  ) {
-    silkyMittsAwarded = true
-    scoreDelta += 50
-    comboText = 'SILKY MITTS!'
-    comboTextUntil = params.now + 2000
-    sound = 'silky_mitts'
-  }
-
   return {
-    scoreDelta,
-    lastStickhandlingTick,
-    silkyMittsAwarded,
-    comboText,
-    comboTextUntil,
-    sound,
+    scoreDelta: 50,
+    silkyMittsAwarded: true,
+    comboText: 'SILKY MITTS!',
+    comboTextUntil: params.now + 2000,
+    sound: 'silky_mitts',
   }
 }
 

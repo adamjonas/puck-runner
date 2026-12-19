@@ -18,10 +18,18 @@ export interface TrackingInput {
   lane: Lane
   deke: boolean
   confidence: number
+  /** A paused phone still reports its camera sample, with game confidence set to zero. */
+  trackingPause?: 'marking' | 'moving' | 'moved'
+  cameraConfidence?: number
+  /** Player coordinates have y=0 at the player's feet and x increasing to their right. */
+  playerView?: boolean
   stickhandling: {
     active: boolean
+    cooldown: boolean
     frequency: number
     amplitude: number
+    /** Monotonic in-lane reversal count for this phone process. */
+    touches?: number
   }
   debugTiming?: TrackingDebugTiming
 }
@@ -54,6 +62,8 @@ export type GameScreenState =
   | 'calibrating'
   | 'countdown'
   | 'playing'
+  | 'penalty'
+  | 'stickhandle'
   | 'paused'
   | 'game_over'
   | 'tutorial'

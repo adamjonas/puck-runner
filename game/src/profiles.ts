@@ -7,6 +7,7 @@ import {
   loadStoredProfiles,
   saveStoredProfiles,
 } from './profile-store'
+import { PENALTY_SHOTS } from './penalty-series'
 
 const MAX_PROFILES = 20
 
@@ -20,6 +21,8 @@ export interface PlayerProfile {
   gamesPlayed: number
   bestCombo: string
   tutorialComplete: boolean
+  penaltyBest?: number
+  stickhandleBest?: number
   jerseyNumber?: number
   avatar?: string
   tagline?: string
@@ -185,6 +188,31 @@ export function recordRunResult(
   })
 }
 
+/** A five-shot series has its own best, independent of runner points and tutorial progress. */
+export function recordPenaltyResult(name: string, goals: number): PlayerProfile | null {
+  if (!validPenaltyResult(goals)) return null
+  return updateStoredProfile(name, (profile) => {
+    profile.penaltyBest = Math.max(goals, profile.penaltyBest ?? 0)
+  })
+}
+
+function validPenaltyResult(goals: unknown): goals is number {
+  return typeof goals === 'number' && Number.isInteger(goals) && goals >= 0 && goals <= PENALTY_SHOTS
+}
+
+/** Count records never change another mode's score or number of runner games. */
+export function recordStickhandleResult(name: string, count: number): PlayerProfile | null {
+  if (!name || !validCount(count)) return null
+  return updateStoredProfile(name, profile => {
+    if (count <= (profile.stickhandleBest ?? 0)) return false
+    profile.stickhandleBest = count
+  })
+}
+
+function validCount(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+}
+
 /**
  * Mark a player's tutorial as complete without affecting gamesPlayed or score.
  *
@@ -212,7 +240,7 @@ export function getLeaderboard(): PlayerProfile[] {
 
 function updateStoredProfile(
   name: string,
-  mutate: (profile: PlayerProfile) => void,
+  mutate: (profile: PlayerProfile) => void | false,
 ): PlayerProfile | null {
   const profiles = loadProfiles()
   const profile = profiles.find(
@@ -224,8 +252,7 @@ function updateStoredProfile(
     return null
   }
 
-  mutate(profile)
-  saveProfiles(profiles)
+  if (mutate(profile) !== false) saveProfiles(profiles)
   return { ...profile }
 }
 
@@ -243,6 +270,8 @@ function mergeBuiltinProfile(
     gamesPlayed: saved?.gamesPlayed ?? builtin.gamesPlayed,
     bestCombo: saved?.bestCombo ?? builtin.bestCombo,
     tutorialComplete: saved?.tutorialComplete ?? builtin.tutorialComplete,
+    penaltyBest: saved?.penaltyBest,
+    stickhandleBest: saved?.stickhandleBest,
   }
 }
 
@@ -253,6 +282,8 @@ function normalizeCustomProfile(profile: PlayerProfile): PlayerProfile {
     gamesPlayed: profile.gamesPlayed,
     bestCombo: profile.bestCombo,
     tutorialComplete: profile.tutorialComplete,
+    penaltyBest: profile.penaltyBest,
+    stickhandleBest: profile.stickhandleBest,
   }
 }
 
@@ -296,6 +327,8 @@ function isValidProfile(value: unknown): value is PlayerProfile {
     typeof obj.gamesPlayed === 'number' &&
     typeof obj.bestCombo === 'string'
   if (!valid) return false
+  if (obj.penaltyBest !== undefined && !validPenaltyResult(obj.penaltyBest)) delete obj.penaltyBest
+  if (obj.stickhandleBest !== undefined && !validCount(obj.stickhandleBest)) delete obj.stickhandleBest
   if (typeof obj.tutorialComplete !== 'boolean') {
     obj.tutorialComplete = false
   }

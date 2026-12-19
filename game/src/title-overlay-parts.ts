@@ -1,266 +1,127 @@
-import {
-  BUILTIN_PROFILES,
-  type PlayerProfile,
-} from './profiles'
-import {
-  createProfileAvatar,
-  css,
-  div,
-  FONT_TEXT,
-  formatProfileLabel,
-  GOLD,
-  GREEN,
-  scaled,
-} from './overlay-utils'
+import { icon } from './icons'
+import wordmark from './wordmark.svg?raw'
+import type { PlayerProfile } from './profiles'
 
-interface ProfileCardOptions {
-  profile: PlayerProfile
-  isSelected: boolean
-  onSelect: () => void
-  onDelete: (() => void) | null
-}
+export const titleMarkup = `
+  <div class="cover" aria-hidden="true">
+    <div class="cover-art">
+      <img src="/art/breakaway.webp" width="1672" height="941" fetchpriority="high" alt="">
+      <i class="floodlight"></i><i class="floodlight right-lamp"></i>
+      <i class="visor-shine"></i><div class="ice-spray"></div>
+    </div>
+  </div>
+  <header class="menu-bar">
+    <div class="best">${icon('trophy')}<span>High score</span><strong>0</strong></div>
+    <button class="utility audio" aria-label="Mute sound" title="Mute sound">${icon('sound')}</button>
+    <button class="utility settings" aria-label="Controls and settings" title="Controls and settings">${icon('settings')}</button>
+  </header>
+  <main class="menu-main">
+    <h1>${wordmark}</h1>
+    <div class="roster-title">
+      <span class="eyebrow">Choose your skater</span>
+      <span class="hairline"></span>
+      <span class="current-player"></span>
+    </div>
+    <div class="skaters" role="group" aria-label="Choose your skater"></div>
+    <div class="game-modes">
+      <button class="action start-run" aria-label="Start run" aria-keyshortcuts="Space Enter">
+        ${icon('play')} Start Run <kbd>Space</kbd>
+      </button>
+      <button class="action start-penalty" aria-label="Penalty shot" aria-keyshortcuts="P">
+        ${icon('goal')} Penalty Shot <kbd>P</kbd>
+      </button>
+      <button class="action start-stickhandle" aria-label="Stickhandle" aria-keyshortcuts="H" aria-describedby="handles-hint" disabled>
+        ${icon('handles')} Stickhandle <kbd>H</kbd>
+        <span class="stickhandle-hint" id="handles-hint">Connect iPhone to play</span>
+      </button>
+    </div>
+    <div class="menu-actions">
+      <button class="secondary practice">${icon('practice')}Practice</button>
+      <button class="secondary check-tracking">${icon('track')}Check tracking</button>
+    </div>
+  </main>
+  <footer class="menu-foot">
+    <span class="connection">${icon('keyboard')}Keyboard</span>
+    <span class="control"><kbd>←</kbd><kbd>→</kbd>Move</span>
+    <span class="control"><kbd>↓</kbd>Deke</span>
+    <span class="control simulate-touches"><kbd>S</kbd>Simulate touches</span>
+  </footer>
+  <dialog class="sheet options" aria-labelledby="settings-heading">
+    <button class="utility close" aria-label="Close settings">${icon('close')}</button>
+    <h2 id="settings-heading">Game settings</h2>
+    <button class="toggle" role="switch"><span>Reduced effects</span><i></i></button>
+    <p>Turn off camera movement, ice spray and extra animation.</p>
+    <h3>How to play</h3>
+    <p>Dodge obstacles and collect coins. Use a keyboard or track a real ball with the iPhone app.</p>
+    <dl>
+      <div><dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Move the ball left or right to switch lanes.</dd></div>
+      <div><dt><kbd>↓</kbd></dt><dd>Pull back to deke after 60 seconds of play.</dd></div>
+      <div><dt><kbd>S</kbd></dt><dd>Each touch inside a lane earns one point. With a keyboard, press S to toggle simulated touches.</dd></div>
+    </dl>
+    <h3>Penalty shot</h3>
+    <p>Score three of five to win. Move to one side until the goalie leans, then cut across and shoot while the far side is open.</p>
+    <dl>
+      <div><dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Cut left or right. With a ball, start in the center.</dd></div>
+      <div><dt><kbd>Space</kbd></dt><dd>Shoot or pull the ball back. The puck fires automatically when the clock runs out.</dd></div>
+    </dl>
+    <h3>Stickhandle</h3>
+    <p>Connect your iPhone and press H. Move the ball between the left and right zones for 60 seconds. Reach either side to start, then cross to the other side for one count. The clock stops if tracking drops.</p>
+  </dialog>
+  <dialog class="sheet roster" aria-labelledby="roster-heading">
+    <button class="utility close" aria-label="Close player list">${icon('close')}</button>
+    <h2 id="roster-heading">Skaters</h2>
+    <form>
+      <input type="text" aria-label="New player name" maxlength="20" required autocomplete="off" placeholder="Player name">
+      <button class="action" type="submit">Add player</button>
+    </form>
+    <p class="form-error" role="alert"></p>
+    <div class="all-players"></div>
+  </dialog>`
 
-interface AddPlayerButtonOptions {
-  onCreate: (name: string) => PlayerProfile | null
-  onRendered: () => void
-  onSelected: (profile: PlayerProfile) => void
-}
-
-export function createPlayerSelectLabel(): HTMLDivElement {
-  const label = div({
-    fontFamily: FONT_TEXT,
-    fontSize: scaled(15),
-    color: 'rgba(255,255,255,0.64)',
-    marginBottom: '2px',
-    letterSpacing: '1px',
-    textTransform: 'uppercase',
-  })
-  label.textContent = 'Choose Your Skater'
-  return label
-}
-
-export function createProfileCardGrid(): HTMLDivElement {
-  return div({
-    display: 'grid',
-    gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))',
-    gap: '18px',
-    width: '100%',
-    alignItems: 'stretch',
-  })
-}
-
-export function createProfileCard(options: ProfileCardOptions): HTMLDivElement {
-  const { profile, isSelected, onSelect, onDelete } = options
-  const isBuiltin = BUILTIN_PROFILES.some(
-    (builtinProfile) => builtinProfile.name.toLowerCase() === profile.name.toLowerCase(),
-  )
-
-  const cardWrap = div({
-    position: 'relative',
-    width: '100%',
-  })
-
-  const card = document.createElement('button')
-  card.type = 'button'
-  card.setAttribute('aria-pressed', String(isSelected))
-  css(card, {
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    gap: '10px',
-    width: '100%',
-    padding: '22px 20px 20px',
-    borderRadius: '28px',
-    border: isSelected ? `2px solid ${GOLD}` : '2px solid rgba(255,255,255,0.14)',
-    background: isSelected
-      ? 'linear-gradient(180deg, rgba(255,215,0,0.18) 0%, rgba(255,255,255,0.07) 100%)'
-      : 'linear-gradient(180deg, rgba(255,255,255,0.08) 0%, rgba(255,255,255,0.04) 100%)',
-    boxShadow: isSelected
-      ? '0 20px 44px rgba(255,215,0,0.16)'
-      : '0 16px 36px rgba(0,0,0,0.18)',
-    cursor: 'pointer',
-    pointerEvents: 'auto',
-    opacity: isSelected ? '1' : '0.72',
-    transform: isSelected ? 'scale(1.03)' : 'scale(1)',
-    transition: 'transform 0.2s ease, border-color 0.2s ease, opacity 0.2s ease, background 0.2s ease, box-shadow 0.2s ease',
-  })
-
-  card.appendChild(createProfileAvatar(profile, isSelected))
-
-  const nameEl = div({
-    fontFamily: FONT_TEXT,
-    fontSize: scaled(22),
-    fontWeight: '900',
-    color: '#fff',
-    letterSpacing: '1.5px',
-    textAlign: 'center',
-    textTransform: 'uppercase',
-  })
-  nameEl.textContent = formatProfileLabel(profile, true)
-  card.appendChild(nameEl)
-
-  if (profile.nickname) {
-    const nicknameEl = div({
-      fontFamily: FONT_TEXT,
-      fontSize: scaled(14),
-      fontWeight: '600',
-      color: 'rgba(255,255,255,0.82)',
-      textAlign: 'center',
-    })
-    nicknameEl.textContent = profile.nickname
-    card.appendChild(nicknameEl)
+export function skaterCard(profile: PlayerProfile, selected: boolean): HTMLButtonElement {
+  const button = document.createElement('button')
+  button.className = 'skater'
+  button.setAttribute('aria-pressed', String(selected))
+  const portrait = document.createElement('span')
+  portrait.className = 'portrait'
+  portrait.setAttribute('aria-hidden', 'true')
+  if (profile.avatar) {
+    const photo = new Image()
+    photo.alt = ''
+    photo.src = profile.avatar
+    portrait.append(photo)
+  } else {
+    portrait.textContent = Array.from(profile.name)[0]
   }
 
-  const taglineEl = div({
-    fontFamily: FONT_TEXT,
-    fontSize: scaled(14),
-    fontWeight: '500',
-    lineHeight: '1.45',
-    color: 'rgba(255,255,255,0.62)',
-    textAlign: 'center',
-    maxWidth: '24ch',
-    minHeight: '3.1em',
-  })
-  taglineEl.textContent = profile.tagline ?? ''
-  card.appendChild(taglineEl)
-
-  card.addEventListener('click', onSelect)
-  cardWrap.appendChild(card)
-
-  if (!isBuiltin && onDelete) {
-    cardWrap.appendChild(createDeleteProfileButton(profile.name, onDelete))
+  const details = document.createElement('span')
+  details.className = 'skater-name'
+  const name = document.createElement('b')
+  name.textContent = profile.name
+  details.append(name)
+  if (profile.jerseyNumber !== undefined) {
+    const number = document.createElement('small')
+    number.textContent = '#' + profile.jerseyNumber
+    details.append(number)
   }
-
-  return cardWrap
+  button.title = [profile.name, profile.nickname, profile.tagline, 'Best ' + profile.highScore.toLocaleString()].filter(Boolean).join(' · ')
+  button.append(portrait, details)
+  return button
 }
 
-export function createAddPlayerButton(options: AddPlayerButtonOptions): HTMLButtonElement {
-  const addBtn = document.createElement('button')
-  css(addBtn, {
-    fontFamily: FONT_TEXT,
-    fontSize: scaled(16),
-    fontWeight: '600',
-    color: 'rgba(255,255,255,0.86)',
-    background: 'rgba(255,255,255,0.08)',
-    border: '2px dashed rgba(255,255,255,0.26)',
-    borderRadius: '999px',
-    padding: '10px 24px',
-    cursor: 'pointer',
-    minWidth: '220px',
-    transition: 'background 0.2s ease',
-    pointerEvents: 'auto',
-  })
-  addBtn.textContent = '+ Add Player'
-
-  addBtn.addEventListener('click', () => {
-    const input = document.createElement('input')
-    css(input, {
-      fontFamily: FONT_TEXT,
-      fontSize: scaled(16),
-      color: '#fff',
-      background: 'rgba(255,255,255,0.1)',
-      border: '2px solid rgba(255,255,255,0.24)',
-      borderRadius: '999px',
-      padding: '10px 18px',
-      outline: 'none',
-      minWidth: '220px',
-      textAlign: 'center',
-      pointerEvents: 'auto',
-    })
-    input.placeholder = 'New player name'
-    input.maxLength = 20
-    addBtn.replaceWith(input)
-    input.focus()
-
-    let cancelled = false
-    const submit = () => {
-      if (cancelled) return
-      const created = options.onCreate(input.value)
-      if (created) {
-        options.onSelected(created)
-      }
-      options.onRendered()
-    }
-
-    const handleBlur = () => {
-      if (!cancelled) submit()
-    }
-
-    input.addEventListener('keydown', (event) => {
-      if (event.key === 'Enter') {
-        event.preventDefault()
-        event.stopPropagation()
-        submit()
-      } else if (event.key === 'Escape') {
-        event.preventDefault()
-        event.stopPropagation()
-        cancelled = true
-        input.removeEventListener('blur', handleBlur)
-        options.onRendered()
-      }
-    })
-    input.addEventListener('blur', handleBlur)
-  })
-
-  return addBtn
-}
-
-export function createPracticeButton(onPractice: () => void): HTMLButtonElement {
-  const practiceBtn = document.createElement('button')
-  css(practiceBtn, {
-    fontFamily: FONT_TEXT,
-    fontSize: scaled(16),
-    fontWeight: '600',
-    color: GREEN,
-    background: 'rgba(46, 204, 113, 0.1)',
-    border: `2px solid ${GREEN}`,
-    borderRadius: '999px',
-    padding: '10px 24px',
-    cursor: 'pointer',
-    minWidth: '220px',
-    transition: 'background 0.2s ease',
-    pointerEvents: 'auto',
-    marginTop: '4px',
-  })
-  practiceBtn.textContent = '🏒 Practice'
-  practiceBtn.addEventListener('click', (event) => {
-    event.stopPropagation()
-    event.preventDefault()
-    practiceBtn.blur()
-    onPractice()
-  })
-  return practiceBtn
-}
-
-function createDeleteProfileButton(
-  profileName: string,
-  onDelete: () => void,
-): HTMLButtonElement {
-  const deleteBtn = document.createElement('button')
-  deleteBtn.type = 'button'
-  deleteBtn.setAttribute('aria-label', `Delete ${profileName}`)
-  css(deleteBtn, {
-    position: 'absolute',
-    top: '12px',
-    right: '12px',
-    width: '32px',
-    height: '32px',
-    borderRadius: '999px',
-    border: '1px solid rgba(255,255,255,0.18)',
-    background: 'rgba(0,0,0,0.34)',
-    color: 'rgba(255,255,255,0.78)',
-    fontFamily: FONT_TEXT,
-    fontSize: scaled(18),
-    fontWeight: '700',
-    cursor: 'pointer',
-    pointerEvents: 'auto',
-    transition: 'background 0.2s ease, color 0.2s ease',
-  })
-  deleteBtn.textContent = '×'
-  deleteBtn.addEventListener('click', (event) => {
-    event.preventDefault()
-    event.stopPropagation()
-    onDelete()
-  })
-  return deleteBtn
+// Launch ice chips from the illustrated blade and skate. Each transform uses
+// the artwork's coordinate space, so the spray stays attached as the art crops.
+export function mountIceSpray(container: HTMLElement): void {
+  for (let i = 0; i < 32; i++) {
+    const chip = document.createElement('i')
+    const fromPuck = i % 3 === 0
+    chip.style.left = (fromPuck ? 55 : 68) + (i * 11 % (fromPuck ? 7 : 24)) + '%'
+    chip.style.top = (fromPuck ? 94 : 91) - i % 4 + '%'
+    chip.style.setProperty('--dx', (fromPuck ? -1 : 1) * (3 + i * 7 % 13) + 'em')
+    chip.style.setProperty('--dy', -(3 + i * 13 % 12) + 'em')
+    chip.style.setProperty('--size', (0.08 + i % 5 * 0.037) + 'em')
+    chip.style.animationDuration = (1.6 + (i % 7) / 4) + 's'
+    chip.style.animationDelay = -(i * 0.717) + 's'
+    container.append(chip)
+  }
 }

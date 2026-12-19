@@ -26,9 +26,11 @@
 
 ### Game modes & scoring ideas
 
-- [ ] **Stickhandling challenge mode** — 30-second timed challenge: stickhandle as fast as possible, each direction change = 1 stickhandle, counted on iOS and sent directly. Standalone mode with overlay-only pad visual (no 3D rink), per-profile leaderboard on profile cards, and a lightweight GameMode abstraction for future modes. Reviewed through CEO review, eng review, and two Codex adversarial passes. **[Full implementation plan →](docs/plans/stickhandling-challenge-mode.md)** Effort: M (human: ~4 days) → CC: M (~30 min). Depends on: PositionClassifier peak/trough detection working reliably.
+- [x] **Stickhandle count mode** — 60-second mode that counts left/right zone crossings, tracker only, with a per-profile best. Replaces the earlier 30-second challenge plan. **[Spec →](docs/plans/stickhandle-count-mode.md)**
 
-- [ ] **Shootout mode** — Standalone mode focused on dangling a goalie for points. Player controls the puck to fake out a goalie character and score. Depends on: Core game engine, goalie AI/animation.
+- [x] **Runner in-lane touch points** — Each in-lane direction reversal counted by the phone earns one flat point. **[Spec →](docs/plans/runner-in-lane-touch-points.md)**
+
+- [x] **Shootout mode** — [Penalty Shot](README.md#penalty-shot) lets you fake out a goalie and score in a best-of-five series.
 
 - [ ] **Multi-lane switch bonus** — Award extra points for skipping lanes (e.g., jumping from lane 1 to lane 3) rather than moving one lane at a time. Rewards bold, decisive moves. Depends on: Lane detection and scoring system.
 

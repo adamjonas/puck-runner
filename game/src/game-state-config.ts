@@ -13,6 +13,6 @@ export const LANE_X: Record<Lane, number> = {
   center: 0.5,
   right: 0.8,
 }
-export const LANE_TRANSITION_SPEED = 0.005
 export const LANE_TRANSITION_MS = 200
+export const LANE_TRANSITION_SPEED = 1 / LANE_TRANSITION_MS
 export const GAME_OVER_ACTION_HOLD_MS = 700

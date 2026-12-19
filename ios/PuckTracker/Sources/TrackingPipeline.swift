@@ -8,24 +8,26 @@ enum TrackingPipeline {
         positionClassifier: PositionClassifier,
         webSocketManager: WebSocketManager
     ) {
-        cameraManager.requestPermission()
-
         cameraManager.onFrame = { [weak ballDetector] frame in
             ballDetector?.processFrame(frame)
         }
 
-        ballDetector.onPositionUpdate = { [weak positionClassifier, weak webSocketManager] position, confidence, timing in
+        ballDetector.onPositionUpdate = { [weak positionClassifier, weak webSocketManager] position, confidence, pause, timing in
             guard let classifier = positionClassifier,
                   let ws = webSocketManager else { return }
 
-            classifier.update(position: position, confidence: confidence)
+            classifier.update(position: position, confidence: pause == nil ? confidence : 0,
+                              at: timing.captureTs / 1000)
             ws.send(makeTrackingMessage(
                 position: position,
                 confidence: confidence,
+                pause: pause,
                 classifier: classifier,
                 timing: timing
             ))
         }
+
+        cameraManager.requestPermission()
 
         let host = UserDefaults.standard.string(forKey: "serverHost") ?? "192.168.1.100"
         webSocketManager.connect(host: host)
@@ -45,6 +47,7 @@ enum TrackingPipeline {
     private static func makeTrackingMessage(
         position: CGPoint,
         confidence: Double,
+        pause: TrackingPause?,
         classifier: PositionClassifier,
         timing: DetectionTiming
     ) -> TrackingMessage {
@@ -54,11 +57,17 @@ enum TrackingPipeline {
             raw: .init(x: position.x, y: position.y),
             lane: classifier.currentLane.rawValue,
             deke: classifier.isDekeActive,
-            confidence: confidence,
+            // Older clients also stop gameplay while a new area is being set up.
+            confidence: pause == nil ? confidence : 0,
+            trackingPause: pause,
+            cameraConfidence: pause == nil ? nil : confidence,
+            playerView: true,
             stickhandling: .init(
                 active: classifier.stickhandlingActive,
+                cooldown: classifier.stickhandlingCoolingDown,
                 frequency: classifier.stickhandlingFrequency,
-                amplitude: classifier.stickhandlingAmplitude
+                amplitude: classifier.stickhandlingAmplitude,
+                touches: classifier.touches
             ),
             debugTiming: .init(
                 frameId: timing.frameId,

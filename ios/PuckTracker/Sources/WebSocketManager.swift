@@ -2,7 +2,7 @@ import Foundation
 import Combine
 
 /// Manages WebSocket connection to the game server using URLSessionWebSocketTask.
-/// Sends TrackingInput JSON at 30Hz. Auto-reconnects with exponential backoff.
+/// Sends camera-paced TrackingInput JSON. Auto-reconnects with exponential backoff.
 final class WebSocketManager: ObservableObject {
 
     enum ConnectionState: String {
@@ -35,28 +35,31 @@ final class WebSocketManager: ObservableObject {
     private var host: String = ""
     private let encoder = JSONEncoder()
 
-    // MARK: - Rate Limiting
-
-    /// Throttle sends to prevent flooding. At 60fps camera, we send at most 60Hz.
-    private var lastSendTime: TimeInterval = 0
-    private let minSendInterval: TimeInterval = 1.0 / 66.0  // ~60Hz with slight margin
+    // The camera already caps the rate. A second timer would skip adjacent
+    // frames whenever callback jitter puts them slightly under 16.7 ms apart.
+    private var sendInFlight = false
+    private var latestUnsent: TrackingMessage?
 
     // MARK: - Init
 
     init() {
         let config = URLSessionConfiguration.default
         config.waitsForConnectivity = true
+        config.networkServiceType = .responsiveData
         self.session = URLSession(configuration: config)
     }
 
     deinit {
-        disconnect()
+        reconnectTask?.cancel()
+        webSocketTask?.cancel(with: .goingAway, reason: nil)
+        session.invalidateAndCancel()
     }
 
     // MARK: - Connect / Disconnect
 
     func connect(host: String) {
-        self.host = host
+        disconnect()
+        self.host = host.trimmingCharacters(in: .whitespacesAndNewlines)
         shouldReconnect = true
         currentBackoff = initialBackoff
         establishConnection()
@@ -68,9 +71,9 @@ final class WebSocketManager: ObservableObject {
         reconnectTask = nil
         webSocketTask?.cancel(with: .goingAway, reason: nil)
         webSocketTask = nil
-        DispatchQueue.main.async { [weak self] in
-            self?.connectionState = .disconnected
-        }
+        sendInFlight = false
+        latestUnsent = nil
+        connectionState = .disconnected
     }
 
     func updateHost(_ newHost: String) {
@@ -81,12 +84,9 @@ final class WebSocketManager: ObservableObject {
     // MARK: - Send
 
     func send(_ message: TrackingMessage) {
-        guard connectionState == .connected else { return }
-
-        // Rate limit
-        let now = ProcessInfo.processInfo.systemUptime
-        guard now - lastSendTime >= minSendInterval else { return }
-        lastSendTime = now
+        guard connectionState == .connected, let task = webSocketTask else { return }
+        // On Wi-Fi stalls replace any waiting sample with the newest one.
+        guard !sendInFlight else { latestUnsent = message; return }
         var outboundMessage = message
         if var timing = outboundMessage.debugTiming {
             timing.sendTs = currentUptimeMs()
@@ -96,10 +96,20 @@ final class WebSocketManager: ObservableObject {
         do {
             let data = try encoder.encode(outboundMessage)
             guard let jsonString = String(data: data, encoding: .utf8) else { return }
-            webSocketTask?.send(.string(jsonString)) { [weak self] error in
-                if let error {
-                    print("[WebSocket] Send error: \(error.localizedDescription)")
-                    self?.handleDisconnection()
+            sendInFlight = true
+            task.send(.string(jsonString)) { [weak self] error in
+                DispatchQueue.main.async {
+                    guard let self, self.webSocketTask === task else { return }
+                    self.sendInFlight = false
+                    if let error {
+                        print("[WebSocket] Send error: \(error.localizedDescription)")
+                        self.handleDisconnection()
+                    } else if let next = self.latestUnsent {
+                        self.latestUnsent = nil
+                        if let timing = next.debugTiming, currentUptimeMs() - timing.detectDoneTs < 50 {
+                            self.send(next)
+                        }
+                    }
                 }
             }
         } catch {
@@ -118,9 +128,7 @@ final class WebSocketManager: ObservableObject {
             return
         }
 
-        DispatchQueue.main.async { [weak self] in
-            self?.connectionState = .connecting
-        }
+        connectionState = .connecting
 
         let task = session.webSocketTask(with: url)
         self.webSocketTask = task
@@ -131,38 +139,32 @@ final class WebSocketManager: ObservableObject {
 
         // Confirm connection by sending a ping
         task.sendPing { [weak self] error in
-            if let error {
-                print("[WebSocket] Ping failed: \(error.localizedDescription)")
-                self?.handleDisconnection()
-            } else {
-                DispatchQueue.main.async {
-                    self?.connectionState = .connected
-                    self?.currentBackoff = self?.initialBackoff ?? 1.0
+            DispatchQueue.main.async {
+                guard let self, self.webSocketTask === task else { return }
+                if let error {
+                    print("[WebSocket] Ping failed: \(error.localizedDescription)")
+                    self.handleDisconnection()
+                } else {
+                    self.connectionState = .connected
+                    self.currentBackoff = self.initialBackoff
                 }
-                print("[WebSocket] Connected to \(urlString)")
             }
         }
     }
 
     private func listenForMessages() {
-        webSocketTask?.receive { [weak self] result in
-            switch result {
-            case .success(let message):
-                switch message {
-                case .string(let text):
-                    // Handle incoming game state messages if needed
-                    self?.handleReceivedMessage(text)
-                case .data:
-                    break  // Not expected
-                @unknown default:
-                    break
+        guard let task = webSocketTask else { return }
+        task.receive { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self, self.webSocketTask === task else { return }
+                switch result {
+                case .success(let message):
+                    if case .string(let text) = message { self.handleReceivedMessage(text) }
+                    self.listenForMessages()
+                case .failure(let error):
+                    print("[WebSocket] Receive error: \(error.localizedDescription)")
+                    self.handleDisconnection()
                 }
-                // Continue listening
-                self?.listenForMessages()
-
-            case .failure(let error):
-                print("[WebSocket] Receive error: \(error.localizedDescription)")
-                self?.handleDisconnection()
             }
         }
     }
@@ -183,7 +185,7 @@ final class WebSocketManager: ObservableObject {
     }
 
     private func sendClockSyncResponse(t1: Double) {
-        guard connectionState == .connected else { return }
+        guard connectionState == .connected, let task = webSocketTask, t1.isFinite else { return }
 
         let response = ClockSyncResponseMessage(
             type: "clock_sync_response",
@@ -194,10 +196,10 @@ final class WebSocketManager: ObservableObject {
         do {
             let data = try encoder.encode(response)
             guard let jsonString = String(data: data, encoding: .utf8) else { return }
-            webSocketTask?.send(.string(jsonString)) { [weak self] error in
-                if let error {
-                    print("[WebSocket] Clock sync send error: \(error.localizedDescription)")
-                    self?.handleDisconnection()
+            task.send(.string(jsonString)) { [weak self] error in
+                DispatchQueue.main.async {
+                    guard let self, self.webSocketTask === task else { return }
+                    if error != nil { self.handleDisconnection() }
                 }
             }
         } catch {
@@ -208,12 +210,13 @@ final class WebSocketManager: ObservableObject {
     // MARK: - Reconnection with Exponential Backoff
 
     private func handleDisconnection() {
+        guard webSocketTask != nil else { return }
         webSocketTask?.cancel(with: .abnormalClosure, reason: nil)
         webSocketTask = nil
 
-        DispatchQueue.main.async { [weak self] in
-            self?.connectionState = .disconnected
-        }
+        sendInFlight = false
+        latestUnsent = nil
+        connectionState = .disconnected
 
         scheduleReconnect()
     }
@@ -229,7 +232,7 @@ final class WebSocketManager: ObservableObject {
 
         print("[WebSocket] Reconnecting in \(delay)s...")
 
-        reconnectTask = Task { [weak self] in
+        reconnectTask = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
             guard !Task.isCancelled else { return }
             self?.establishConnection()
@@ -246,6 +249,9 @@ struct TrackingMessage: Codable {
     let lane: String
     let deke: Bool
     let confidence: Double
+    let trackingPause: TrackingPause?
+    let cameraConfidence: Double?
+    let playerView: Bool
     let stickhandling: Stickhandling
     var debugTiming: DebugTiming?
 
@@ -256,8 +262,10 @@ struct TrackingMessage: Codable {
 
     struct Stickhandling: Codable {
         let active: Bool
+        let cooldown: Bool
         let frequency: Double
         let amplitude: Double
+        let touches: Int
     }
 
     struct DebugTiming: Codable {

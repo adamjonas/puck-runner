@@ -1,0 +1,81 @@
+.finish {
+  position: absolute; inset: 0; overflow: auto; display: grid; isolation: isolate; pointer-events: auto;
+  color: #f2f8ff; background: var(--ink);
+  font-size: clamp(14px, min(1.5vw, 2.42vh), 34px);
+  animation: whistle .4s cubic-bezier(.14,.72,.35,1) both;
+}
+@keyframes whistle { from { clip-path: polygon(0 0,0 0,-12% 100%,0 100%); } to { clip-path: polygon(0 0,112% 0,100% 100%,0 100%); } }
+.finish-scene, .confetti { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: -1; }
+.finish-scene img { width: 100%; height: 100%; object-fit: cover; object-position: 67% 60%; }
+.finish-scene::after {
+  content: ''; position: absolute; inset: 0;
+  background: linear-gradient(90deg, #021127ab, #0211277a 36%, transparent 58%);
+}
+.finish-sparkle {
+  position: absolute; width: 28%; aspect-ratio: 1;
+  left: 55%; top: -6%; background: radial-gradient(ellipse closest-side, #78eaff7d, #4281f300);
+  mix-blend-mode: screen; animation: lamp 4s ease-in-out infinite;
+}
+.confetti { z-index: 0; }
+.confetti i { position: absolute; width: .4em; height: .86em; animation: overlay-confetti-fall linear both; }
+.results {
+  position: relative; width: 25em; margin: auto 0 auto max(7.6vw, 50vw - 34em); padding: 2em 0;
+}
+.result-flag { display: flex; align-items: center; gap: .75em; color: var(--cyan); font-size: .94em; }
+.result-flag::after {
+  content: ''; width: 4em; height: .86em; transform: skewX(-23deg);
+  background: repeating-linear-gradient(90deg, currentColor 0 12%, transparent 12% 18%);
+  mask-image: linear-gradient(90deg,#000,transparent);
+}
+.record .result-flag, .record .result-score { color: var(--gold); }
+.result-flag .icon { width: 1.5em; height: 1.5em; }
+.results h2, .result-score, .result-stats strong {
+  font: italic 800 5.35em/.96 var(--display); letter-spacing: -.02em; text-transform: uppercase;
+}
+.results h2 { text-shadow: 0 .034em 0 #557393; margin: .095em 0 0 -.02em; }
+.result-score {
+  display: block; font-size: 7.4em; margin: -.025em 0 .17em -.025em; color: var(--cyan);
+  animation: overlay-score-pop .6s .13s backwards; transform-origin: left;
+  font-variant-numeric: tabular-nums; text-shadow: 0 .045em 0 #022653;
+}
+.result-stats {
+  display: grid; grid-template-columns: 1fr 1.25fr 1.1fr; gap: 1.15em; margin-bottom: 1.3em;
+  border-block: 1px solid #a7d9ff4a; padding: .9em 0 1em;
+}
+.result-stats > div + div { border-left: 1px solid #a7d9ff4a; padding-left: 1.15em; }
+.result-stats .eyebrow { font-size: .7em; color: #a8c7e2; }
+.result-stats strong { font-size: 1.76em; display: block; margin-top: .23em; }
+.result-message { color: var(--frost); line-height: 1.35; min-height: 3em; animation: overlay-message-rise .5s .24s backwards; overflow-wrap: anywhere; }
+.result-actions { display: grid; grid-template-columns: .88fr 1.12fr; gap: 1.1em; padding: 1.6em .32em 0; animation: enter .4s .3s backwards; }
+.result-actions > div { display: grid; text-align: center; gap: 1.24em; }
+.result-actions > div > span { color: var(--frost); font-size: .82em; }
+.result-actions button { min-height: 2.45em; padding: 0; font-size: 1.38em; }
+.result-actions .icon { height: .92em; width: .92em; }
+.result-actions i { position: absolute; inset: auto 0 -.55em; height: .19em; border-radius: .1em; background: var(--cyan); transform: scaleX(0); transform-origin: right; }
+.result-actions .replay i { background: var(--gold); transform-origin: left; }
+.finish:not(.has-tracker) .gesture { display: none; }
+@media (max-aspect-ratio: 5/4) {
+  .finish { font-size: clamp(13px, min(1.89vw, 2.2vh), 28px); }
+  .finish-scene::after { background: linear-gradient(90deg, #021127f0 11%, #0211279e 49%, transparent); }
+}
+@media (max-aspect-ratio: 1/1) {
+  .finish { font-size: clamp(11px, min(3.5vw, 2.05vh), 24px); }
+  .finish-scene { height: 49%; }
+  .finish-scene img { object-position: right 65%; }
+  .finish-scene::after { background: linear-gradient(0deg, var(--ink), transparent 42%); }
+  .results { margin: auto auto 0; text-align: center; }
+  .result-flag, .result-actions { justify-content: center; }
+  .result-flag::after { display: none; }
+  .results h2 { font-size: 4.3em; }
+  .result-score { font-size: 6.6em; transform-origin: center; }
+  .result-stats { gap: .4em; }
+  .result-message { font-size: 1.12em; }
+  .result-actions { padding-top: .8em; }
+  .result-actions button { font-size: 1.3em; }
+}
+@media (max-height: 540px) and (orientation: landscape) {
+  .finish { font-size: clamp(11px, 2.7vh, 14px); }
+  .results { padding: 1em 0; }
+  .results h2, .result-score { font-size: 4em; }
+  .result-actions { padding-top: .35em; }
+}

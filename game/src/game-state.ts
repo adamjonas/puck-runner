@@ -1,4 +1,5 @@
-import type { Lane, GameScreenState } from '@shared/protocol'
+import type { Lane, GameScreenState, TrackingInput } from '@shared/protocol'
+import { TRACKED_MOVE_MS } from './runtime-config'
 import {
   BASE_SCROLL_SPEED as BASE_SCROLL_SPEED_VALUE,
   DEKE_COOLDOWN_MS as DEKE_COOLDOWN_MS_VALUE,
@@ -26,6 +27,8 @@ import {
 } from './game-state-logic'
 import type { Coin, GameOverAction, Obstacle, RunState } from './game-state-types'
 import { resetCoin, resetObstacle } from './world-entities'
+import { PenaltySeries, type PenaltyEvent } from './penalty-series'
+import { StickhandleRun, type StickhandleEvent } from './stickhandle-run'
 export type { Coin, GameOverAction, Obstacle, RunState } from './game-state-types'
 
 /**
@@ -42,6 +45,8 @@ export class GameState {
 
   // Screen state
   screen: GameScreenState = 'title'
+  penalty: PenaltySeries | null = null
+  stickhandle: StickhandleRun | null = null
 
   // Tutorial
   tutorialActive = false
@@ -50,6 +55,7 @@ export class GameState {
   // Avatar position (0.0 = left edge, 1.0 = right edge)
   avatarX = 0.5
   targetAvatarX = 0.5
+  private laneTravelMs = LANE_TRANSITION_MS_VALUE
   lane: Lane = 'center'
   isTransitioning = false
   transitionEnd = 0
@@ -60,8 +66,15 @@ export class GameState {
   confidence = 0
 
   // Tracker connection
+  relayConnected = false
   trackerConnected = false
+  trackingPause: TrackingInput['trackingPause']
+  cameraConfidence = 0
+  playerView = false
+  cameraFacingPlayer = false
   lastInputTime = 0
+  trackingRecoveryText = ''
+  lastHitTime = -Infinity
 
   // Timing
   startTime = 0
@@ -90,7 +103,13 @@ export class GameState {
   stickhandlingActive = false
   stickhandlingFrequency = 0
   stickhandlingStreakStart = 0
+  stickhandlingLastActiveTime = 0
   silkyMittsAwarded = false
+  pendingTouches = 0
+  touchStreak = 0
+  lastTouchTime = 0
+  touchBaseline: number | null = null
+  touchSimulation: { since: number; paid: number } | null = null
   static readonly SILKY_MITTS_THRESHOLD_MS = SILKY_MITTS_THRESHOLD_MS_VALUE
 
   // Coin streaks & multiplier
@@ -121,6 +140,7 @@ export class GameState {
   fps = 0
   inputRate = 0
   latency = 0
+  trackingDelayMs: number | null = null
   latencyBreakdown = ''
 
   // Per-run timers and flags
@@ -168,6 +188,13 @@ export class GameState {
   }
 
   reset(): void {
+    this.penalty = null
+    this.stickhandle = null
+    this.trackingRecoveryText = ''
+    // A disconnected tracker can pause the current run. A later keyboard
+    // run must not inherit its stale input and immediately pause again.
+    if (!this.trackerConnected) this.lastInputTime = 0
+    this.lastHitTime = -Infinity
     Object.assign(this, createResetStateValues())
     this.resetWorldObjects()
   }
@@ -181,6 +208,18 @@ export class GameState {
     this.reset()
     this.screen = 'countdown'
     this.countdownEnd = now + 3000
+  }
+
+  startPenalty(previousBest = 0, onEvent?: (name: PenaltyEvent) => void): void {
+    this.reset()
+    this.penalty = new PenaltySeries(previousBest, onEvent)
+    this.screen = 'penalty'
+  }
+
+  startStickhandle(previousBest = 0, onEvent?: (name: StickhandleEvent) => void): void {
+    this.reset()
+    this.stickhandle = new StickhandleRun(previousBest, onEvent)
+    this.screen = 'stickhandle'
   }
 
   enterTutorial(now: number, speed: number): void {
@@ -198,16 +237,20 @@ export class GameState {
     this.startTime = now
     this.elapsed = 0
     this.stickhandlingStreakStart = 0
+    this.stickhandlingLastActiveTime = 0
     this.silkyMittsAwarded = false
     this.run.lastSurvivalTick = now
-    this.run.lastStickhandlingTick = now
+    this.touchBaseline = null
+    this.pendingTouches = 0
+    this.touchSimulation = null
   }
 
-  setLane(lane: Lane, now: number): void {
+  setLane(lane: Lane, now: number, control: 'keyboard' | 'ball' = 'keyboard'): void {
     this.syncTime(now)
     if (this.lane !== lane) {
       this.lane = lane
       this.targetAvatarX = GameState.LANE_X[lane]
+      this.laneTravelMs = control === 'ball' ? TRACKED_MOVE_MS : GameState.LANE_TRANSITION_MS
       this.transitionEnd = now + GameState.LANE_TRANSITION_MS
     }
   }
@@ -223,7 +266,9 @@ export class GameState {
   }
 
   updatePosition(dt: number): void {
-    this.avatarX = updateAvatarPosition(this.avatarX, this.targetAvatarX, dt)
+    // Speed up the visual response without taking away collision protection.
+    const moveStart = this.transitionEnd - GameState.LANE_TRANSITION_MS
+    this.avatarX = updateAvatarPosition(this.avatarX, this.targetAvatarX, dt, moveStart + this.laneTravelMs - this.now)
   }
 
   updateSpeed(): void {
@@ -248,7 +293,7 @@ export class GameState {
 
   updateGameOverAction(lane: Lane | null, confidence: number): GameOverAction | null {
     const nextState = updateGameOverActionState({
-      screen: this.screen,
+      screen: this.penalty?.phase === 'complete' || this.stickhandle?.phase === 'complete' ? 'game_over' : this.screen,
       now: this.now,
       lane,
       confidence,
@@ -267,6 +312,7 @@ export class GameState {
   }
 
   loseLife(): void {
+    this.lastHitTime = this.now
     const result = resolveLifeLost({
       lives: this.lives,
       score: this.score,

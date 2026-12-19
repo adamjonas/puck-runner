@@ -1,0 +1,108 @@
+@import '@fontsource/barlow/latin-600.css';
+@import '@fontsource/barlow-condensed/latin-800.css';
+@import '@fontsource/barlow-condensed/latin-800-italic.css';
+
+:root {
+  --ink: #031127;
+  --panel: #061b35;
+  --frost: #d4eaff;
+  --muted: #96b7d5;
+  --cyan: #45e9ff;
+  --fire: #ff5b20;
+  --gold: #ffcd46;
+  --display: 'Barlow Condensed', Impact, sans-serif;
+  --text: Barlow, system-ui, sans-serif;
+  color-scheme: dark;
+  font-family: var(--text);
+  color: #fff;
+  font-weight: 600;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+* { margin: 0; padding: 0; box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { overflow: hidden; background: var(--ink); height: 100dvh; }
+#game { display: block; }
+button, input { font: inherit; color: inherit; border: none; background: none; }
+input { user-select: text; -webkit-user-select: text; }
+button { cursor: pointer; touch-action: manipulation; }
+button:focus-visible, input:focus-visible { outline: 3px solid var(--cyan); outline-offset: 4px; }
+button:disabled { opacity: .5; cursor: default; }
+img { display: block; -webkit-user-drag: none; }
+.icon { flex: none; width: 1em; height: 1em; }
+kbd {
+  display: inline-grid; place-items: center; font: 600 .83em/1 var(--text);
+  height: 1.8em; min-width: 1.85em; padding: 0 .4em; text-transform: uppercase;
+  border: 1px solid #b6e0ff80; box-shadow: 0 2px 0 #a5c5e54d;
+  border-radius: .3em; background: #6481a22e; color: white;
+}
+
+.utility, .secondary, .action {
+  position: relative; display: inline-flex; align-items: center; justify-content: center;
+  gap: .5em; isolation: isolate; line-height: 1;
+  transition: transform .17s ease-out, filter .17s;
+}
+.action, .secondary {
+  font: italic 800 1.15em/1 var(--display); text-transform: uppercase; letter-spacing: .03em;
+  border-radius: .13em;
+}
+.action {
+  min-height: 2.2em;
+  font-size: 1.7em;
+  text-shadow: 0 2px 2px #a5261866;
+}
+.action::before, .secondary::before, .utility::before {
+  content: ''; position: absolute; inset: 0; z-index: -1; border-radius: inherit;
+  transform: skew(-9deg); transition: border-color .2s, background-color .2s;
+}
+.action::before {
+  border: 1px solid #ff9554;
+  background: linear-gradient(115deg, transparent 0 79%, #ffb23d38 79% 82%, transparent 82% 84%, #ffb23d2b 84% 88%, transparent 88%),
+    linear-gradient(167deg, #ff7e25 0%, var(--fire) 55%, #fc3d12);
+  box-shadow: inset 0 2px 0 #ffbd6a77, 0 .11em 0 #ac2712, 0 .27em .65em #020b1b7d;
+}
+.action .icon { width: .71em; height: .71em; }
+.secondary::before, .utility::before {
+  background: #061c37e6;
+  border: 1px solid #7497b6ad;
+  box-shadow: inset 0 1px 0 #b7d2ee12, 0 3px 5px #0002;
+}
+.secondary { min-height: 2.65em; padding: 0 .8em; }
+.secondary .icon { color: var(--cyan); height: 1.05em; width: 1.05em; }
+.utility {
+  width: 2.15em; height: 2.15em; border-radius: .24em;
+  font-size: 1.2em;
+}
+@media (hover: hover) {
+  .action:hover, .secondary:hover, .utility:hover { transform: translateY(-2px); filter: brightness(1.14); }
+  .secondary:hover::before, .utility:hover::before { background-color: #0a3355; border-color: var(--cyan); }
+}
+.action:active, .secondary:active, .utility:active { transform: translateY(2px); }
+.action:focus-visible, .secondary:focus-visible, .utility:focus-visible { outline: none; }
+.action:focus-visible::before, .secondary:focus-visible::before, .utility:focus-visible::before {
+  outline: 3px solid var(--cyan); outline-offset: 4px;
+}
+.eyebrow { font: 600 .81em/1 var(--text); letter-spacing: .16em; text-transform: uppercase; color: var(--frost); }
+.hairline { height: 1px; flex: 1; background: linear-gradient(90deg, #6994b680, #6994b629); }
+
+.startup-error { display: grid; height: 100%; max-width: 460px; margin: auto; align-content: center; gap: 28px; text-align: center; padding: 22px; }
+.startup-error svg { width: 95%; }
+@keyframes enter {
+  from { opacity: 0; transform: translateY(.7em); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes pop {
+  from { opacity: 0; transform: scale(.68); }
+  60% { opacity: 1; transform: scale(1.08); }
+  to { transform: scale(1); }
+}
+:root[data-reduced-effects=true] *, :root[data-reduced-effects=true] *::before, :root[data-reduced-effects=true] *::after {
+  animation: none !important; transition: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-reduced-effects=false]) *, :root:not([data-reduced-effects=false]) *::before, :root:not([data-reduced-effects=false]) *::after {
+    animation: none !important; transition: none !important;
+  }
+}

@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <linearGradient id="ice" x2=".12" y2="1">
+      <stop stop-color="#07335c"/><stop offset=".55" stop-color="#041329"/><stop offset="1" stop-color="#020b1c"/>
+    </linearGradient>
+    <linearGradient id="rim" x2=".18" y2="1">
+      <stop stop-color="#f4ffff"/><stop offset=".48" stop-color="#78fcff"/><stop offset="1" stop-color="#00aeff"/>
+    </linearGradient>
+    <linearGradient id="face" x2=".23" y2="1">
+      <stop stop-color="#1c4b78"/><stop offset="1" stop-color="#081830"/>
+    </linearGradient>
+    <linearGradient id="ember" x2=".25" y2="1">
+      <stop stop-color="#ffac3f"/><stop offset="1" stop-color="#ff461b"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#ice)" d="M0 0H1024V1024H0Z"/>
+  <g fill="#0a548b" opacity=".29">
+    <path d="M0 393L1024 113V151L0 421ZM0 863L1024 593V612L0 872ZM0 896L1024 625V673Z"/>
+  </g>
+  <path fill="none" stroke="url(#rim)" stroke-width="47" stroke-linecap="round" d="M156 312V227Q156 156 227 156H312M712 156H797Q868 156 868 227V312M868 712V797Q868 868 797 868H712M312 868H227Q156 868 156 797V712"/>
+  <g transform="translate(36 36) scale(.93) rotate(-17 512 512)">
+    <path fill="url(#ember)" d="M124 407L496 382V456L101 444ZM50 510L477 484V558L23 546ZM152 612L501 586V660L123 648Z"/>
+    <path d="M306 430A275 116 0 1 1 856 430V595A275 116 0 0 1 306 595Z" fill="#020d22" stroke="#021129" stroke-width="74"/>
+    <path d="M306 430V595A275 116 0 0 0 856 595V430Z" fill="#051732" stroke="url(#rim)" stroke-width="38"/>
+    <path d="M348 576Q403 664 708 651Q410 688 348 596Z" fill="#1586cb"/>
+    <ellipse cx="581" cy="430" rx="275" ry="116" fill="url(#face)" stroke="#fff" stroke-width="38"/>
+    <path fill="url(#rim)" d="M383 431Q422 364 672 371Q444 382 383 458Z"/>
+  </g>
+</svg>

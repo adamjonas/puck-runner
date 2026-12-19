@@ -20,6 +20,8 @@
 	<string>1</string>
 	<key>NSCameraUsageDescription</key>
 	<string>PuckTracker needs camera access to track the ball position on the play surface.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Send ball positions to Puck Runner on your Mac over the local network. Camera images stay on this iPhone.</string>
 	<key>UIRequiresFullScreen</key>
 	<true/>
 	<key>UISupportedInterfaceOrientations</key>

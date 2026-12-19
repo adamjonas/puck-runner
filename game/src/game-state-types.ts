@@ -23,7 +23,6 @@ export interface Coin {
 
 export interface RunState {
   lastSurvivalTick: number
-  lastStickhandlingTick: number
   lastSpeedMilestone: number
   firstCoinAnnounced: boolean
   dekeUnlockAnnounced: boolean

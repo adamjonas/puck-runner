@@ -81,14 +81,80 @@ describe('GameRuntime', () => {
     expect(state.screen).toBe('paused')
   })
 
-  it('resumes from pause when fresh confident input arrives', () => {
+  it('pauses on continuous lost-ball packets and skips scoring on the pause frame', () => {
+    state.screen = 'playing'
+    state.trackerConnected = true
+    state.confidence = 0
+    for (const now of [1000, 1500, 2001]) {
+      state.lastInputTime = now
+      runtime.update(now, 16)
+    }
+    expect(state.screen).toBe('paused')
+    expect(scoring.update).toHaveBeenCalledTimes(2)
+  })
+
+  it('pauses after silent disconnection even if the last sample had high confidence', () => {
+    state.screen = 'playing'
+    state.trackerConnected = false
+    state.lastInputTime = 1000
+    state.confidence = 0.9
+    runtime.update(2101, 16)
+    expect(state.screen).toBe('paused')
+  })
+
+  it('does not pause keyboard-only games', () => {
+    state.screen = 'playing'
+    runtime.update(5000, 16)
+    expect(state.screen).toBe('playing')
+  })
+
+  it('allows keyboard play after leaving a run paused by a disconnected tracker', () => {
+    state.screen = 'playing'
+    state.trackerConnected = false
+    state.lastInputTime = 1000
+    runtime.update(2300, 16)
+    expect(state.screen).toBe('paused')
+    state.reset()
+    state.startCountdown(3000)
+    runtime.update(6100, 16)
+    expect(state.screen).toBe('playing')
+    expect(state.lastInputTime).toBe(0)
+  })
+
+  it('resumes only after stabilization and countdown with fresh confident input', () => {
     state.screen = 'paused'
     state.lastInputTime = 5000
     state.confidence = 0.9
 
     runtime.update(5199, 16)
-
+    expect(state.screen).toBe('paused')
+    for (let now = 5299; now <= 7799; now += 100) {
+      state.lastInputTime = now
+      runtime.update(now, 16)
+    }
     expect(state.screen).toBe('playing')
+  })
+
+  it('freezes gameplay timers while paused and resumes the tutorial where it stopped', () => {
+    state.screen = 'tutorial'
+    state.startTime = 1000
+    state.lastInputTime = 1000
+    state.confidence = 0
+    state.dekeCooldownUntil = 3000
+    state.run.lastSurvivalTick = 1000
+    runtime.update(2101, 16)
+    expect(state.screen).toBe('paused')
+    expect(tutorial.update).not.toHaveBeenCalled()
+    state.confidence = 0.9
+    for (let now = 3000; now <= 5600; now += 100) {
+      state.lastInputTime = now
+      runtime.update(now, 16)
+    }
+    expect(state.screen).toBe('tutorial')
+    expect(state.startTime).toBe(4499)
+    expect(state.dekeCooldownUntil).toBe(6499)
+    expect(state.run.lastSurvivalTick).toBe(4499)
+    expect(scoring.update).not.toHaveBeenCalled()
   })
 
   it('tracks fps and mirrors input rate into GameState', () => {

@@ -1,12 +1,14 @@
 import {
-  MESSAGE_TYPES,
   WS_ENDPOINTS,
   type ClockSyncRequestMessage,
   type ClockSyncResponseMessage,
   type TrackingInput,
 } from '@shared/protocol'
 
+import { isTrackingInput, isClockSyncResponse } from './tracking-validation'
+
 interface TrackerConnectionHandlers {
+  onRelayChange: (connected: boolean) => void
   onTrackingInput: (input: TrackingInput, recvTs: number) => void
   onClockSyncResponse: (message: ClockSyncResponseMessage, recvTs: number) => void
   onTrackerConnected: () => void
@@ -36,6 +38,7 @@ export class TrackerConnection {
     }
 
     this.ws.onopen = () => {
+      this.handlers.onRelayChange(true)
       console.log('[input] Connected to relay')
       this.reconnectDelay = 1000
     }
@@ -44,13 +47,13 @@ export class TrackerConnection {
       try {
         const recvTs = performance.now()
         const msg = JSON.parse(event.data)
-        if (msg.type === MESSAGE_TYPES.input) {
-          this.handlers.onTrackingInput(msg as TrackingInput, recvTs)
-        } else if (msg.type === 'clock_sync_response') {
-          this.handlers.onClockSyncResponse(msg as ClockSyncResponseMessage, recvTs)
-        } else if (msg.type === 'tracker_connected') {
+        if (isTrackingInput(msg)) {
+          this.handlers.onTrackingInput(msg, recvTs)
+        } else if (isClockSyncResponse(msg)) {
+          this.handlers.onClockSyncResponse(msg, recvTs)
+        } else if (msg?.type === 'tracker_connected') {
           this.handlers.onTrackerConnected()
-        } else if (msg.type === 'tracker_disconnected') {
+        } else if (msg?.type === 'tracker_disconnected') {
           this.handlers.onTrackerDisconnected()
         }
       } catch {
@@ -59,7 +62,9 @@ export class TrackerConnection {
     }
 
     this.ws.onclose = () => {
+      this.handlers.onRelayChange(false)
       console.log('[input] Disconnected from relay')
+      this.handlers.onTrackerDisconnected()
       this.ws = null
       this.scheduleReconnect()
     }
@@ -76,6 +81,9 @@ export class TrackerConnection {
     }
 
     if (this.ws) {
+      this.ws.onopen = null
+      this.ws.onmessage = null
+      this.ws.onerror = null
       this.ws.onclose = null
       this.ws.close()
       this.ws = null

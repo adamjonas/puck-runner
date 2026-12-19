@@ -5,6 +5,8 @@ import { shouldSuppressGlobalKeydown } from './dom-utils'
 interface KeyboardInputOptions {
   onLatencyExportRequested?: () => void
   onStartRequested?: (now: number) => void
+  onPenaltyRequested?: () => void
+  onStickhandleRequested?: () => void
   onMenuRequested?: () => void
 }
 
@@ -22,6 +24,7 @@ export class KeyboardInput {
 
     this.keydownHandler = (e) => {
       if (shouldSuppressGlobalKeydown(e.target, e.key)) return
+      if (e.target instanceof HTMLElement && e.target.closest('input, textarea, select, [contenteditable], dialog')) return
 
       if (e.shiftKey && e.key.toLowerCase() === 'l') {
         e.preventDefault()
@@ -29,8 +32,8 @@ export class KeyboardInput {
         return
       }
 
-      if (this.state.screen === 'game_over') {
-        if (e.key === 'Escape' || e.key.toLowerCase() === 'm') {
+      if (['game_over', 'paused', 'tutorial', 'calibrating', 'penalty', 'stickhandle'].includes(this.state.screen)) {
+        if (e.key === 'Escape' || (this.state.screen === 'game_over' && e.key.toLowerCase() === 'm')) {
           e.preventDefault()
           if (this.options.onMenuRequested) {
             this.options.onMenuRequested()
@@ -40,6 +43,40 @@ export class KeyboardInput {
           this.reset()
           return
         }
+      }
+
+      if (this.state.screen === 'stickhandle' || (this.state.screen === 'title' && e.key.toLowerCase() === 'h')) {
+        if (e.ctrlKey || e.metaKey || e.altKey) return
+        if (this.state.screen === 'title' || (this.state.stickhandle?.phase === 'complete' && (e.key === ' ' || e.key === 'Enter'))) {
+          e.preventDefault()
+          if (!e.repeat && this.state.trackerConnected) {
+            this.reset()
+            if (this.options.onStickhandleRequested) this.options.onStickhandleRequested()
+            else this.state.startStickhandle()
+          }
+        }
+        return
+      }
+
+      if (this.state.screen === 'title' && e.key.toLowerCase() === 'p' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault()
+        if (!e.repeat) this.startPenalty()
+        return
+      }
+
+      if (this.state.screen === 'penalty') {
+        const series = this.state.penalty!
+        if (e.altKey || e.metaKey || e.ctrlKey) return
+        const key = e.key.toLowerCase()
+        if (!['arrowleft', 'arrowright', 'arrowdown', 'a', 'd', ' ', 'enter'].includes(key)) return
+        e.preventDefault()
+        if (e.repeat) return
+        if (key === 'arrowleft' || key === 'a') series.cut(-1)
+        else if (key === 'arrowright' || key === 'd') series.cut(1)
+        else if (series.phase === 'complete') {
+          if (key !== 'arrowdown') this.startPenalty()
+        } else series.shoot()
+        return
       }
 
       if (this.state.screen === 'title' || this.state.screen === 'game_over') {
@@ -80,16 +117,23 @@ export class KeyboardInput {
         case 's':
         case 'S':
           e.preventDefault()
-          this.state.stickhandlingActive = !this.state.stickhandlingActive
-          if (this.state.stickhandlingActive) {
-            this.state.stickhandlingFrequency = 3.0
-            if (this.state.stickhandlingStreakStart === 0) {
-              this.state.stickhandlingStreakStart = performance.now()
+          if (e.repeat || this.state.trackerConnected) break
+          {
+            const now = performance.now()
+            this.state.stickhandlingActive = !this.state.stickhandlingActive
+            this.state.touchSimulation = this.state.stickhandlingActive ? { since: now, paid: 0 } : null
+            if (this.state.stickhandlingActive) {
+              this.state.stickhandlingFrequency = 3.0
+              this.state.stickhandlingLastActiveTime = now
+              if (this.state.stickhandlingStreakStart === 0) {
+                this.state.stickhandlingStreakStart = now
+              }
+            } else {
+              this.state.stickhandlingFrequency = 0
+              this.state.stickhandlingStreakStart = 0
+              this.state.stickhandlingLastActiveTime = 0
+              this.state.silkyMittsAwarded = false
             }
-          } else {
-            this.state.stickhandlingFrequency = 0
-            this.state.stickhandlingStreakStart = 0
-            this.state.silkyMittsAwarded = false
           }
           break
       }
@@ -100,6 +144,12 @@ export class KeyboardInput {
 
   reset(): void {
     this.keyboardLane = 'center'
+  }
+
+  private startPenalty(): void {
+    this.reset()
+    if (this.options.onPenaltyRequested) this.options.onPenaltyRequested()
+    else this.state.startPenalty()
   }
 
   destroy(): void {

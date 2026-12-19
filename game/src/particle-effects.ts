@@ -1,129 +1,100 @@
 import * as THREE from 'three'
 
-interface Particle {
-  mesh: THREE.Mesh
-  velocity: THREE.Vector3
-  life: number
-  maxLife: number
-  active: boolean
+const CAPACITY = 140
+const colors = {
+  ice: [0xffffff, 0xddfdff, 0x1ab9ee, 0x95edff],
+  coin: [0xffb108, 0xfff667, 0xffffd2],
+  deke: [0xffbd37, 0xfff8cb, 0xff8422],
+  hit: [0xff451b, 0xff9410, 0xfffdcb],
 }
 
-interface ParticleEffectsOptions {
-  scene: THREE.Scene
-  coinColor: number
-}
+type Kind = keyof typeof colors
 
+/** A single draw call for all airborne fragments, with no meshes allocated on impact. */
 export class ParticleEffects {
-  private readonly iceParticles: Particle[] = []
-  private readonly coinParticles: Particle[] = []
+  private readonly shards = new THREE.InstancedMesh(
+    new THREE.OctahedronGeometry(1),
+    new THREE.MeshBasicMaterial(), CAPACITY,
+  )
+  private readonly fragments = Array.from({ length: CAPACITY }, () => ({
+    x: 0, y: 0, z: 0, dx: 0, dy: 0, dz: 0, rotation: 0, size: 0, life: 0, duration: 0, color: new THREE.Color(),
+  }))
+  private readonly transform = new THREE.Object3D()
+  private cursor = 0
+  private sprayRemainder = 0
 
-  constructor(options: ParticleEffectsOptions) {
-    this.buildIceParticlePool(options.scene)
-    this.buildCoinParticlePool(options.scene, options.coinColor)
+  constructor(scene: THREE.Object3D) {
+    this.shards.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
+    this.shards.count = 0
+    this.shards.frustumCulled = false
+    scene.add(this.shards)
   }
 
-  emitIceSpray(x: number, z: number, direction: number): void {
-    let count = 0
-    for (const particle of this.iceParticles) {
-      if (!particle.active && count < 12) {
-        particle.active = true
-        particle.mesh.visible = true
-        particle.mesh.position.set(x, 0.1, z)
-        particle.velocity.set(
-          direction * (2 + Math.random() * 3),
-          1 + Math.random() * 2,
-          (Math.random() - 0.5) * 2,
-        )
-        particle.life = 0
-        particle.maxLife = 300 + Math.random() * 200
-        count++
-      }
+  reset(): void {
+    this.shards.count = 0
+    this.cursor = this.sprayRemainder = 0
+    for (const particle of this.fragments) particle.life = 0
+  }
+
+  spray(x: number, z: number, deltaX: number, travel: number): void {
+    const amount = Math.abs(deltaX) * 3.2 + travel * .6 + this.sprayRemainder
+    const count = Math.min(20, Math.floor(amount))
+    this.sprayRemainder = amount % 1
+    for (let n = 0; n < count; n++) {
+      const direction = Math.abs(deltaX) < .01 ? Math.sign(Math.random() - .5) : -Math.sign(deltaX)
+      const offset = n / count
+      this.emit('ice', x - deltaX * offset + direction, .18, z + travel * offset + .35, direction)
     }
   }
 
-  emitCoinBurst(x: number, y: number, z: number): void {
-    let count = 0
-    for (const particle of this.coinParticles) {
-      if (!particle.active && count < 8) {
-        particle.active = true
-        particle.mesh.visible = true
-        particle.mesh.position.set(x, y, z)
-        particle.velocity.set(
-          (Math.random() - 0.5) * 3,
-          3 + Math.random() * 3,
-          (Math.random() - 0.5) * 3,
-        )
-        particle.life = 0
-        particle.maxLife = 400 + Math.random() * 300
-        count++
-      }
-    }
+  burst(kind: Exclude<Kind, 'ice'>, x: number, y: number, z: number): void {
+    const count = kind === 'hit' ? 30 : 18
+    for (let i = 0; i < count; i++) this.emit(kind, x, y, z, 0)
   }
 
-  update(dt: number): void {
-    const dtSec = dt / 1000
-    const gravity = -15
-
-    const updateList = (particles: Particle[]) => {
-      for (const particle of particles) {
-        if (!particle.active) continue
-        particle.life += dt
-        if (particle.life >= particle.maxLife) {
-          particle.active = false
-          particle.mesh.visible = false
-          continue
-        }
-
-        particle.velocity.y += gravity * dtSec
-        particle.mesh.position.x += particle.velocity.x * dtSec
-        particle.mesh.position.y += particle.velocity.y * dtSec
-        particle.mesh.position.z += particle.velocity.z * dtSec
-        if (particle.mesh.position.y < 0) {
-          particle.active = false
-          particle.mesh.visible = false
-        }
-
-        const t = particle.life / particle.maxLife
-        const scale = 1 - t * t
-        particle.mesh.scale.setScalar(scale)
-      }
-    }
-
-    updateList(this.iceParticles)
-    updateList(this.coinParticles)
+  private emit(kind: Kind, x: number, y: number, z: number, direction: number): void {
+    const p = this.fragments[this.cursor]
+    this.cursor = (this.cursor + 1) % CAPACITY
+    const ice = kind === 'ice'
+    const angle = Math.random() * Math.PI * 2
+    const velocity = 3.5 + Math.random() * (kind === 'hit' ? 12 : 6)
+    p.x = x
+    p.y = y
+    p.z = z
+    p.dx = ice ? velocity * direction : velocity * Math.cos(angle)
+    p.dy = 2 + Math.random() * (ice ? 4.5 : 10)
+    p.dz = ice ? 4 + 7 * Math.random() : velocity * Math.sin(angle)
+    p.rotation = angle
+    p.size = (ice ? .055 : .092) * (Math.random() + .62)
+    p.color.setHex(colors[kind][Math.floor(Math.random() * colors[kind].length)])
+    p.life = p.duration = (ice ? .22 : .4) + Math.random() * .18
   }
 
-  private buildIceParticlePool(scene: THREE.Scene): void {
-    const geo = new THREE.BoxGeometry(0.08, 0.08, 0.08)
-    const mat = new THREE.MeshBasicMaterial({ color: 0xffffff })
-    for (let i = 0; i < 60; i++) {
-      const mesh = new THREE.Mesh(geo, mat)
-      mesh.visible = false
-      scene.add(mesh)
-      this.iceParticles.push({
-        mesh,
-        velocity: new THREE.Vector3(),
-        life: 0,
-        maxLife: 0,
-        active: false,
-      })
+  update(dt: number, travel: number): void {
+    const t = dt / 1000
+    let index = 0
+    const transform = this.transform
+    for (const p of this.fragments) {
+      if (p.life <= 0) continue
+      p.life -= t
+      p.x += p.dx * t
+      p.y += p.dy * t - 15 * t * t
+      p.dy -= 30 * t
+      p.z += p.dz * t + .55 * travel
+      if (p.life <= 0 || p.y <= 0) { p.life = 0; continue }
+      p.rotation += 9 * t
+      const size = p.size * Math.min(1, p.life * 2 / p.duration)
+      transform.position.set(p.x, p.y, p.z)
+      transform.rotation.set(p.rotation, 0, p.rotation * .7)
+      transform.scale.set(size, size * 2.5, size)
+      transform.updateMatrix()
+      this.shards.setMatrixAt(index, transform.matrix)
+      this.shards.setColorAt(index++, p.color)
     }
-  }
-
-  private buildCoinParticlePool(scene: THREE.Scene, coinColor: number): void {
-    const geo = new THREE.BoxGeometry(0.1, 0.1, 0.1)
-    const mat = new THREE.MeshBasicMaterial({ color: coinColor })
-    for (let i = 0; i < 40; i++) {
-      const mesh = new THREE.Mesh(geo, mat)
-      mesh.visible = false
-      scene.add(mesh)
-      this.coinParticles.push({
-        mesh,
-        velocity: new THREE.Vector3(),
-        life: 0,
-        maxLife: 0,
-        active: false,
-      })
+    this.shards.count = index
+    if (index) {
+      this.shards.instanceMatrix.needsUpdate = true
+      this.shards.instanceColor!.needsUpdate = true
     }
   }
 }

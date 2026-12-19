@@ -1,0 +1,73 @@
+.drill {
+  position: absolute; inset: 0; overflow-y: auto; padding: 1.6em 0; pointer-events: auto;
+  color: white; text-align: center; font-size: clamp(15px, min(1.48vw, 2.4vh), 30px);
+  background: linear-gradient(#020e25b0, #051d39dc 32%, #031127 84%), url('/art/stands.webp') center top / auto 68% no-repeat, var(--ink);
+}
+.drill section { margin: auto; width: min(89vw, 46em); animation: enter .34s; }
+.drill h1 { font: italic 800 3.3em/1.03 var(--display); text-transform: uppercase; text-shadow: 0 .05em #134577; }
+.drill-hint { color: var(--frost); font-size: 1.2em; min-height: 2.35em; display: grid; place-items: center; margin: .35em auto .65em; text-wrap: balance; }
+.drill-stats, .drill-stats span, .drill-actions { display: flex; align-items: center; gap: .6em; }
+.drill-stats { font-size: .94em; margin-bottom: .82em; }
+.drill-stats strong, .drill-stats b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.drill-stats b, .drill-stats .icon { color: var(--cyan); }
+.drill-stats span { margin-left: auto; }
+.ticks { display: flex; gap: .23em; transform: skew(-10deg); margin-left: .45em; }
+.ticks i { width: 1em; height: .46em; background: #486989; transition: background-color .3s; }
+.ticks .done { background: var(--cyan); }
+.tracking-pad {
+  display: grid; grid-template-columns: 35% 30% 35%; position: relative; height: clamp(150px, 35vh, 510px);
+  color: var(--frost); border: 2px solid #7397b1; border-radius: .84em; overflow: hidden;
+  background: radial-gradient(ellipse, #12406a, #061c37);
+  box-shadow: inset 0 0 0 .35em #123957, 0 .4em 1.2em #01102278;
+}
+.tracking-pad::before {
+  content: ''; position: absolute; inset: 0;
+  background: linear-gradient(#80d7ff11 1px,transparent 1px), linear-gradient(90deg,#80d7ff11 1px,transparent 1px);
+  background-size: 5% 12.5%;
+}
+.tracking-pad > span {
+  font-size: .86em; text-transform: uppercase; letter-spacing: .18em; padding-top: 1.5em;
+}
+.tracking-pad > span:nth-child(2) { border-inline: 1px dashed #9dc5ee6b; }
+.drill-target {
+  display: grid; place-items: center; position: absolute; top: 0; bottom: 0; width: 24%;
+  border: 2px solid #ffbc44; color: #ffca50; background: #ffab2024;
+  transform: translateX(-50%);
+}
+.drill-target .icon { font-size: 2.9em; stroke-width: 1.1; animation: aim 1.5s ease-in-out infinite alternate; }
+@keyframes aim { to { transform: scale(.86); opacity: .64; } }
+.detected-dot {
+  position: absolute; width: 1.55em; aspect-ratio: 1; border-radius: 50%; background: var(--cyan);
+  border: 3px solid white; box-shadow: 0 0 0 .2em #033d6e, 0 0 0 .49em #27deff50;
+  transform: translate(-50%, -50%);
+}
+.detected-dot.preview { background: #ffbc44; box-shadow: 0 0 0 .2em #713c14, 0 0 0 .49em #ffbc4440; }
+.drill-feet { position: absolute; bottom: .5em; left: 50%; transform: translateX(-50%); font-size: .78em; letter-spacing: .14em; text-transform: uppercase; color: #ffcd73; }
+.drill-perspective { display: flex; align-items: center; gap: .9em; margin: .65em 0; font-size: .9em; color: var(--frost); min-height: 2.45em; }
+.drill-perspective strong { display: flex; align-items: center; gap: .54em; color: #ffcd73; }
+.drill-perspective strong.live { color: var(--cyan); }
+.drill-timing { color: #adcee7; font-variant-numeric: tabular-nums; }
+.drill-timing:empty { display: none; }
+.drill-perspective strong::before { content: ''; width: .53em; height: .53em; background: currentColor; border-radius: 50%; }
+.drill-perspective span { margin-left: auto; }
+.drill-swap { border: 1px solid #699ebd; color: var(--cyan); background: #103358; border-radius: .44em; font-weight: 700; padding: .52em .9em; white-space: nowrap; }
+.drill-swap:hover { background: #184d79; }
+.drill-explainer { font-size: .86em; line-height: 1.34; color: #afcce4; margin: .48em auto 1.18em; text-wrap: balance; max-width: 41em; }
+.drill-actions { justify-content: center; gap: 1.2em; }
+.drill-actions button { font-size: 1.26em; min-height: 2.48em; min-width: 8em; }
+@media (max-width: 720px) {
+  .drill-perspective { flex-wrap: wrap; }
+  .drill-timing { order: 1; width: 100%; }
+  .drill-perspective { gap: .55em; font-size: .82em; }
+  .drill-swap { padding: .65em .4em; }
+  .ticks { display: none; }
+  .drill h1 { font-size: 2.63em; }
+  .drill-stats, .tracking-pad > span { font-size: .8em; }
+  .drill-actions button { font-size: 1.04em; }
+}
+@media (max-height: 525px) and (orientation: landscape) {
+  .drill { font-size: 13px; padding: 1em 0; }
+  .drill h1 { font-size: 2em; }
+  .drill-hint, .drill-explainer { margin: .5em auto; }
+  .drill-explainer { max-width: none; }
+}

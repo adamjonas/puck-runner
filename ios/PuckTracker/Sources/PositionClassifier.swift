@@ -18,11 +18,13 @@ final class PositionClassifier: ObservableObject {
         static let dekeExit = SharedTrackerConfig.DekeThresholds.exit
 
         // Stickhandling detection (peak/trough based)
-        static let minOscillationFrequency: Double = 1.5   // Hz — below this is just movement
+        static let minOscillationFrequency: Double = 1.0   // Hz — below this is just movement
         static let maxOscillationFrequency: Double = 8.0    // Hz — above this is noise
         static let peakHistorySize: Int = 12                // max recent peaks/troughs to keep
-        static let minAmplitude: CGFloat = 0.03             // minimum peak-to-trough displacement
+        static let minAmplitude = TouchCounter.minAmplitude
         static let peakDeadBand: CGFloat = 0.002            // stays below the minimum valid 60fps motion step
+        static let maxHistoryAge: TimeInterval = 2.5        // seconds of extrema history to retain
+        static let cooldown: TimeInterval = 0.4             // brief grace period after conditions drop
     }
 
     // MARK: - Published State
@@ -30,13 +32,11 @@ final class PositionClassifier: ObservableObject {
     @Published var currentLane: Lane = .center
     @Published var isDekeActive: Bool = false
     @Published var stickhandlingActive: Bool = false
+    @Published var stickhandlingCoolingDown: Bool = false
     @Published var stickhandlingFrequency: Double = 0.0
     @Published var stickhandlingAmplitude: Double = 0.0
 
     // MARK: - Internal State
-
-    /// Previous lane — used for dead zone hysteresis (stay in previous lane while in dead zone)
-    private var previousLane: Lane = .center
 
     /// Stickhandling detection: peak/trough tracker
     private struct Extremum {
@@ -49,6 +49,9 @@ final class PositionClassifier: ObservableObject {
     private var lastX: CGFloat = 0.5
     private var runningExtremum: CGFloat = 0.5
     private var hasFirstSample = false
+    private var stickhandlingActiveUntil: TimeInterval = 0.0
+    private var touchCounter = TouchCounter()
+    var touches: Int { touchCounter.total }
 
     // MARK: - Calibration Overrides
 
@@ -74,24 +77,52 @@ final class PositionClassifier: ObservableObject {
             deadZoneLeftBoundary = CGFloat(defaults.double(forKey: "cal_deadZoneLeft"))
             deadZoneRightBoundary = CGFloat(defaults.double(forKey: "cal_deadZoneRight"))
             rightBoundary = CGFloat(defaults.double(forKey: "cal_rightBoundary"))
+            if !defaults.bool(forKey: "cal_playerView") {
+                // Read old full-frame calibration in the new player coordinates.
+                (leftBoundary, rightBoundary) = (1 - rightBoundary, 1 - leftBoundary)
+                (deadZoneLeftBoundary, deadZoneRightBoundary) = (1 - deadZoneRightBoundary, 1 - deadZoneLeftBoundary)
+            }
             dekeEnterThreshold = CGFloat(defaults.double(forKey: "cal_dekeEnter"))
             dekeExitThreshold = CGFloat(defaults.double(forKey: "cal_dekeExit"))
             print("[PositionClassifier] Loaded calibration from UserDefaults")
         }
     }
 
+    /// A new playing surface changes the coordinate system; old lane calibration is invalid.
+    func resetCalibration() {
+        leftBoundary = Constants.leftMax
+        deadZoneLeftBoundary = Constants.deadZoneLeft
+        deadZoneRightBoundary = Constants.deadZoneRight
+        rightBoundary = Constants.rightMin
+        dekeEnterThreshold = Constants.dekeEnter
+        dekeExitThreshold = Constants.dekeExit
+        for key in ["cal_leftBoundary", "cal_deadZoneLeft", "cal_deadZoneRight", "cal_rightBoundary", "cal_dekeEnter", "cal_dekeExit"] {
+            UserDefaults.standard.removeObject(forKey: key)
+        }
+        reset()
+    }
+
     // MARK: - Update
 
-    func update(position: CGPoint, confidence: Double) {
+    func update(position: CGPoint, confidence: Double, at now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
         guard confidence > 0.1 else {
-            // Low confidence — don't update classification, but still mark stickhandling off
-            stickhandlingActive = false
+            touchCounter.breakSequence()
+            hasFirstSample = false
+            lastDirection = 0
+            applyStickhandlingResult(
+                isDetected: false,
+                didMeasure: false,
+                frequency: 0.0,
+                amplitude: 0.0,
+                now: now
+            )
             return
         }
 
+        let previousLane = currentLane
         classifyLane(x: position.x)
         classifyDeke(y: position.y)
-        detectStickhandling(x: position.x)
+        detectStickhandling(x: position.x, now: now, stayedInLane: currentLane == previousLane)
     }
 
     // MARK: - Lane Classification
@@ -102,19 +133,18 @@ final class PositionClassifier: ObservableObject {
         if x < leftBoundary {
             newLane = .left
         } else if x < deadZoneLeftBoundary {
-            // Dead zone between left and center — maintain previous lane (hysteresis)
-            newLane = previousLane == .center || previousLane == .left ? previousLane : .center
+            // Hold the active side until the ball clears the dead zone.
+            newLane = currentLane == .left ? .left : .center
         } else if x < deadZoneRightBoundary {
             newLane = .center
         } else if x < rightBoundary {
-            // Dead zone between center and right — maintain previous lane (hysteresis)
-            newLane = previousLane == .center || previousLane == .right ? previousLane : .center
+            newLane = currentLane == .right ? .right : .center
         } else {
             newLane = .right
         }
 
         if newLane != currentLane {
-            previousLane = currentLane
+            touchCounter.breakSequence()
             currentLane = newLane
         }
     }
@@ -144,9 +174,7 @@ final class PositionClassifier: ObservableObject {
     //   - Amplitude computed from actual peak-to-trough distances
     //   - Frequency from peak-to-peak timing (more accurate)
 
-    private func detectStickhandling(x: CGFloat) {
-        let now = ProcessInfo.processInfo.systemUptime
-
+    private func detectStickhandling(x: CGFloat, now: TimeInterval, stayedInLane: Bool) {
         if !hasFirstSample {
             lastX = x
             runningExtremum = x
@@ -167,17 +195,14 @@ final class PositionClassifier: ObservableObject {
             direction = lastDirection
         }
 
-        // Track the running extremum in current direction
-        if direction == 1 {
-            runningExtremum = max(runningExtremum, x)
-        } else if direction == -1 {
-            runningExtremum = min(runningExtremum, x)
-        }
-
-        // Detect direction reversal → record the extremum
+        // Record the turn before incorporating the first sample moving away
+        // from it. That sample may already be in a different lane.
         if direction != 0 && lastDirection != 0 && direction != lastDirection {
             let isPeak = lastDirection == 1  // was going up, now going down → peak
             extrema.append(Extremum(value: runningExtremum, time: now, isPeak: isPeak))
+            if stayedInLane {
+                touchCounter.reversal(x: runningExtremum, time: now, lane: currentLane)
+            }
 
             // Trim old extrema
             while extrema.count > Constants.peakHistorySize {
@@ -186,6 +211,10 @@ final class PositionClassifier: ObservableObject {
 
             // Reset running extremum for new direction
             runningExtremum = x
+        } else if direction == 1 {
+            runningExtremum = max(runningExtremum, x)
+        } else if direction == -1 {
+            runningExtremum = min(runningExtremum, x)
         }
 
         if direction != 0 {
@@ -193,14 +222,18 @@ final class PositionClassifier: ObservableObject {
         }
         lastX = x
 
-        // Prune extrema older than 1.5 seconds (stale data)
-        extrema.removeAll { now - $0.time > 1.5 }
+        // Prune stale extrema so slower stickhandling can still accumulate a full cycle.
+        extrema.removeAll { now - $0.time > Constants.maxHistoryAge }
 
         // Need at least 3 extrema (peak-trough-peak or trough-peak-trough) for one full cycle
         guard extrema.count >= 3 else {
-            stickhandlingActive = false
-            stickhandlingFrequency = 0.0
-            stickhandlingAmplitude = 0.0
+            applyStickhandlingResult(
+                isDetected: false,
+                didMeasure: false,
+                frequency: 0.0,
+                amplitude: 0.0,
+                now: now
+            )
             return
         }
 
@@ -228,45 +261,75 @@ final class PositionClassifier: ObservableObject {
         }
 
         guard periodCount > 0 && amplitudeCount > 0 else {
-            stickhandlingActive = false
-            stickhandlingFrequency = 0.0
-            stickhandlingAmplitude = 0.0
+            applyStickhandlingResult(
+                isDetected: false,
+                didMeasure: false,
+                frequency: 0.0,
+                amplitude: 0.0,
+                now: now
+            )
             return
         }
 
         let avgPeriod = periodSum / Double(periodCount)
         let frequency = 1.0 / avgPeriod
         let avgAmplitude = amplitudeSum / CGFloat(amplitudeCount)
-
-        stickhandlingFrequency = frequency
-        stickhandlingAmplitude = Double(avgAmplitude)
-
-        stickhandlingActive = frequency >= Constants.minOscillationFrequency
+        let isDetected = frequency >= Constants.minOscillationFrequency
             && frequency <= Constants.maxOscillationFrequency
             && avgAmplitude >= Constants.minAmplitude
+
+        applyStickhandlingResult(
+            isDetected: isDetected,
+            didMeasure: true,
+            frequency: frequency,
+            amplitude: Double(avgAmplitude),
+            now: now
+        )
+    }
+
+    private func applyStickhandlingResult(
+        isDetected: Bool,
+        didMeasure: Bool,
+        frequency: Double,
+        amplitude: Double,
+        now: TimeInterval
+    ) {
+        if isDetected {
+            stickhandlingFrequency = frequency
+            stickhandlingAmplitude = amplitude
+            stickhandlingActive = true
+            stickhandlingCoolingDown = false
+            stickhandlingActiveUntil = now + Constants.cooldown
+            return
+        }
+
+        if now <= stickhandlingActiveUntil {
+            stickhandlingActive = true
+            stickhandlingCoolingDown = true
+            return
+        }
+
+        stickhandlingActive = false
+        stickhandlingCoolingDown = false
+        stickhandlingFrequency = didMeasure ? frequency : 0.0
+        stickhandlingAmplitude = didMeasure ? amplitude : 0.0
     }
 
     // MARK: - Reset
 
     func reset() {
+        touchCounter.breakSequence()
         currentLane = .center
-        previousLane = .center
         isDekeActive = false
         stickhandlingActive = false
+        stickhandlingCoolingDown = false
         stickhandlingFrequency = 0.0
         stickhandlingAmplitude = 0.0
+        stickhandlingActiveUntil = 0.0
         extrema.removeAll()
         lastDirection = 0
         lastX = 0.5
         runningExtremum = 0.5
         hasFirstSample = false
     }
-}
-
-// MARK: - Lane Enum
-
-enum Lane: String, Codable {
-    case left
-    case center
-    case right
 }

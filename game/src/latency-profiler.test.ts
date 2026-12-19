@@ -12,6 +12,7 @@ function makeInput(frameId: number): TrackingInput {
     confidence: 0.9,
     stickhandling: {
       active: false,
+      cooldown: false,
       frequency: 0,
       amplitude: 0,
     },
@@ -59,6 +60,16 @@ describe('LatencyProfiler', () => {
     expect(snapshot?.current.sendToRecvMs).toBeCloseTo(3, 3)
     expect(snapshot?.current.recvToApplyMs).toBeCloseTo(2, 3)
     expect(snapshot?.current.applyToRenderMs).toBeCloseTo(16, 3)
+  })
+
+  it('discards stale clock offsets and in-flight timing on a phone restart', () => {
+    const profiler = new LatencyProfiler()
+    profiler.recordClockSyncResponse({ type: 'clock_sync_response', t1: 100, t2: 1000 }, 110)
+    profiler.recordApplied(makeInput(12), 120)
+    profiler.resetConnection()
+    expect(profiler.hasClockSync()).toBe(false)
+    profiler.recordClockSyncResponse({ type: 'clock_sync_response', t1: 200, t2: 2000 }, 230)
+    expect(profiler.finalizeRenderedSamples(240)).toBeNull()
   })
 
   it('builds CSV output for recorded samples', () => {

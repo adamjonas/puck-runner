@@ -5,6 +5,7 @@ import {
   resolveSpeedAnnouncements,
   resolveStickhandlingUpdate,
   resolveSurvivalScore,
+  resolveTouchDelta,
 } from './scoring-rules'
 
 describe('scoring-rules', () => {
@@ -58,27 +59,34 @@ describe('scoring-rules', () => {
     })
   })
 
-  it('resolves stickhandling score and silky mitts bonus', () => {
+  it.each([
+    [100, null, 0, 100],
+    [103, 100, 3, 103],
+    [103, 103, 0, 103],
+    [103, 73, 4, 103],
+    [3, 500, 0, 3],
+    [undefined, 12, 0, null],
+  ])('resolves touch total %s from baseline %s', (reported, baseline, paid, next) => {
+    expect(resolveTouchDelta({ reported, baseline })).toEqual({ paid, baseline: next })
+  })
+
+  it('preserves the silky mitts bonus without paying by time', () => {
     expect(resolveStickhandlingUpdate({
       screen: 'playing',
       stickhandlingActive: true,
-      stickhandlingFrequency: 4.2,
-      lastStickhandlingTick: 0,
       stickhandlingStreakStart: 0,
       silkyMittsAwarded: false,
       now: 1000,
-    }).scoreDelta).toBe(10)
+    }).scoreDelta).toBe(0)
 
     expect(resolveStickhandlingUpdate({
       screen: 'playing',
       stickhandlingActive: true,
-      stickhandlingFrequency: 4.2,
-      lastStickhandlingTick: 1000,
       stickhandlingStreakStart: 1000,
       silkyMittsAwarded: false,
       now: 6100,
     })).toMatchObject({
-      scoreDelta: 60,
+      scoreDelta: 50,
       silkyMittsAwarded: true,
       comboText: 'SILKY MITTS!',
       comboTextUntil: 8100,

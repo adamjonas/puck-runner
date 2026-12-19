@@ -1,125 +1,179 @@
 import * as THREE from 'three'
 import type { GameState } from './game-state'
+import type { SceneMotion } from './scene-motion'
+import type { ParticleEffects } from './particle-effects'
+import { PuckTrail } from './puck-trail'
+import { chevrons, circle, gradient, groundPlane, paintTexture, shadowTexture } from './rink-art'
 
-interface AvatarViewOptions {
-  scene: THREE.Scene
-  rinkWidth: number
-  avatarZ: number
-  normalColor: number
-  dekeColor: number
+function rubberTexture(): THREE.CanvasTexture {
+  const map = paintTexture(256, 64, ctx => {
+    ctx.fillStyle = gradient(ctx, 0, 64, '#627d94', '#152238', '#0a1122', '#091225', '#1f3854')
+    ctx.fillRect(0, 0, 256, 64)
+    ctx.lineWidth = 2
+    ctx.strokeStyle = '#7295ac5c'
+    ctx.beginPath()
+    for (let i = -64; i <= 320; i += 12) {
+      ctx.moveTo(i, 0)
+      ctx.lineTo(i + 64, 64)
+      ctx.moveTo(i + 64, 0)
+      ctx.lineTo(i, 64)
+    }
+    ctx.stroke()
+  })
+  map.wrapS = THREE.RepeatWrapping
+  map.repeat.x = 4
+  return map
+}
+
+function puckFace(): THREE.CanvasTexture {
+  return paintTexture(256, 256, ctx => {
+    ctx.fillStyle = gradient(ctx, 65, 256, '#33485d', '#08142a', '#06101f')
+    ctx.fillRect(0, 0, 256, 256)
+    for (const [r, color, width] of [[121,'#93acbf',3], [109,'#092342',10], [85,'#416380',2]] as const) {
+      ctx.lineWidth = width
+      ctx.strokeStyle = color
+      circle(ctx, 128, 128, r)
+      ctx.stroke()
+    }
+    ctx.strokeStyle = '#a4cbe3'
+    ctx.lineWidth = 4
+    for (let i = 0; i < 32; i++) {
+      ctx.beginPath()
+      ctx.arc(128, 128, 96, i * Math.PI/16, i * Math.PI/16 + .07)
+      ctx.stroke()
+    }
+  })
+}
+
+function dialTexture(): THREE.CanvasTexture {
+  return paintTexture(256, 256, ctx => {
+    const glow = ctx.createRadialGradient(128, 128, 0, 128, 128, 128)
+    glow.addColorStop(0, '#fff')
+    glow.addColorStop(.46, '#f5ffffc0')
+    glow.addColorStop(1, '#fff0')
+    ctx.fillStyle = glow
+    ctx.fillRect(0, 0, 256, 256)
+    ctx.strokeStyle = '#fff'
+    ctx.lineWidth = 4
+    for (let i = 0; i < 4; i++) {
+      ctx.beginPath()
+      ctx.arc(128, 128, 89, i * Math.PI/2, i * Math.PI/2 + 1.21)
+      ctx.stroke()
+    }
+    circle(ctx, 128, 128, 75)
+    ctx.stroke()
+  })
+}
+
+export function createPuckBody(accent: THREE.MeshBasicMaterial): THREE.Group {
+  const body = new THREE.Group()
+  const rubber = new THREE.Mesh(
+    new THREE.CylinderGeometry(1.23, 1.23, .63, 56),
+    new THREE.MeshStandardMaterial({ map: rubberTexture(), roughness: .76 }),
+  )
+  const bevel = new THREE.Mesh(
+    new THREE.CylinderGeometry(1.11, 1.23, .12, 56),
+    new THREE.MeshStandardMaterial({ color: 0x091729, metalness: .25, roughness: .42 }),
+  )
+  bevel.position.y = .37
+  const face = new THREE.Mesh(new THREE.CircleGeometry(1.11, 56), new THREE.MeshBasicMaterial({ map: puckFace() }))
+  face.position.y = .432
+  face.rotation.x = -Math.PI / 2
+  body.add(rubber, bevel, face)
+  const emblem = groundPlane(1.12, 1.12, paintTexture(128, 128, ctx => {
+    ctx.fillStyle = 'white'
+    chevrons(ctx, 64, 64, 60)
+  }), .445)
+  emblem.material.color = accent.color
+  body.add(emblem)
+  for (const [radius, y] of [[1.225, -.15], [1.06, .435]]) {
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(radius, .043, 8, 56), accent)
+    rim.rotation.x = -Math.PI / 2
+    rim.position.y = y
+    body.add(rim)
+  }
+  return body
 }
 
 export class AvatarView {
-  private readonly group = new THREE.Group()
-  private readonly body: THREE.Mesh
-  private readonly ring: THREE.Mesh
-  private readonly glow: THREE.Mesh
+  private readonly root = new THREE.Group()
+  private readonly accent = new THREE.MeshBasicMaterial({ color: 0x2df6ff })
+  private readonly body = createPuckBody(this.accent)
+  private readonly dial = groundPlane(5.7, 5.7, dialTexture(), .067)
+  private readonly trail: PuckTrail
+  private readonly shield = new THREE.Mesh(
+    new THREE.SphereGeometry(2, 36, 18, 0, Math.PI * 2, 0, Math.PI / 2),
+    new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false,
+      vertexShader: `
+        varying float rim;
+        void main() {
+          vec4 pos = modelViewMatrix * vec4(position, 1.);
+          rim = 1. - max(0., dot(normalize(normalMatrix * normal), normalize(-pos.xyz)));
+          gl_Position = projectionMatrix * pos;
+        }`,
+      fragmentShader: `
+        varying float rim;
+        void main() {
+          gl_FragColor = vec4(1., .59, .04, .07 + pow(rim, 3.) * .9);
+          #include <colorspace_fragment>
+        }`,
+    }),
+  )
+  private prevX = 0
+  private bank = 0
+  private lastHit = -Infinity
+  private deking = false
 
-  private readonly rinkWidth: number
-  private readonly avatarZ: number
-  private readonly normalColor: number
-  private readonly dekeColor: number
-
-  private prevAvatarX = 0.5
-  private leanAngle = 0
-
-  constructor(options: AvatarViewOptions) {
-    this.rinkWidth = options.rinkWidth
-    this.avatarZ = options.avatarZ
-    this.normalColor = options.normalColor
-    this.dekeColor = options.dekeColor
-
-    const coreGeo = new THREE.SphereGeometry(0.8, 24, 18)
-    const coreMat = new THREE.MeshStandardMaterial({
-      color: this.normalColor,
-      emissive: this.normalColor,
-      emissiveIntensity: 0.6,
-      roughness: 0.1,
-      metalness: 0.3,
-    })
-    this.body = new THREE.Mesh(coreGeo, coreMat)
-    this.body.position.y = 1.0
-    this.body.castShadow = true
-    this.group.add(this.body)
-
-    const ringGeo = new THREE.TorusGeometry(1.0, 0.08, 8, 32)
-    const ringMat = new THREE.MeshBasicMaterial({
-      color: this.normalColor,
-      transparent: true,
-      opacity: 0.5,
-    })
-    this.ring = new THREE.Mesh(ringGeo, ringMat)
-    this.ring.position.y = 1.0
-    this.ring.rotation.x = Math.PI / 2
-    this.group.add(this.ring)
-
-    const glowGeo = new THREE.SphereGeometry(1.8, 16, 12)
-    const glowMat = new THREE.MeshBasicMaterial({
-      color: this.normalColor,
-      transparent: true,
-      opacity: 0.12,
-      side: THREE.BackSide,
-    })
-    this.glow = new THREE.Mesh(glowGeo, glowMat)
-    this.glow.position.y = 1.0
-    this.group.add(this.glow)
-
-    const avatarLight = new THREE.PointLight(this.normalColor, 1.5, 12)
-    avatarLight.position.y = 1.0
-    this.group.add(avatarLight)
-
-    this.group.position.set(0, 0, this.avatarZ)
-    options.scene.add(this.group)
+  constructor(scene: THREE.Object3D, private readonly rinkWidth: number, private readonly z: number) {
+    this.trail = new PuckTrail(scene, z)
+    this.root.position.z = z
+    this.root.add(this.body, this.dial, this.shield)
+    const shadow = groundPlane(5.5, 4.8, shadowTexture(), .06)
+    shadow.position.z = .28
+    shadow.renderOrder = 2
+    this.dial.renderOrder = 3
+    this.dial.material.color = this.accent.color
+    this.root.add(shadow)
+    scene.add(this.root)
   }
 
-  update(
-    state: GameState,
-    dt: number,
-    now: number,
-    onIceSpray: (x: number, z: number, direction: number) => void,
-  ): void {
-    const showAvatar = (
-      state.screen === 'playing' ||
-      state.screen === 'countdown' ||
-      state.screen === 'paused' ||
-      state.screen === 'tutorial'
-    )
-    this.group.visible = showAvatar
-    if (!showAvatar) return
+  reset(state: GameState, distance: number): void {
+    this.bank = 0
+    this.prevX = (state.avatarX - .5) * this.rinkWidth
+    this.deking = false
+    this.lastHit = -Infinity
+    this.trail.reset(this.prevX, distance)
+  }
 
-    const worldX = (state.avatarX - 0.5) * this.rinkWidth
-    this.group.position.x = worldX
+  update(state: GameState, dt: number, motion: SceneMotion, effects: ParticleEffects, reduced: boolean): void {
+    const x = (state.avatarX - .5) * this.rinkWidth
+    const dx = x - this.prevX
+    const deke = state.isDekeInvincible
+    const time = reduced ? 0 : motion.time
+    const hit = state.now - state.lastHitTime < 230
+    this.root.position.x = x
+    const lean = THREE.MathUtils.clamp(-dx * 3.2 / Math.max(dt, 1), -.19, .19)
+    this.bank = reduced ? 0 : this.bank + (lean - this.bank) * (1 - Math.exp(-dt / 66))
+    this.body.rotation.z = this.bank
+    this.body.position.y = .37 + 1.21 * Math.abs(Math.sin(this.bank))
+    this.dial.rotation.z = time * .0016
+    this.dial.material.opacity = deke ? 1 : .79 + .13 * Math.sin(time / 331)
+    this.dial.scale.setScalar(deke ? 1.36 : 1)
+    this.accent.color.setHex(deke ? 0xffbd11 : hit ? 0xff451e : state.stickhandlingActive ? 0x52ff90 : 0x21f3ff)
+    this.shield.visible = deke
+    this.shield.scale.setScalar(1 + Math.sin(time / 78) * .045)
 
-    const dx = state.avatarX - this.prevAvatarX
-    const targetLean = -dx * 40
-    this.leanAngle += (targetLean - this.leanAngle) * Math.min(1, dt * 0.01)
-    this.group.rotation.z = THREE.MathUtils.clamp(this.leanAngle, -0.35, 0.35)
-
-    if (Math.abs(dx) > 0.005) {
-      const direction = dx > 0 ? -1 : 1
-      if (Math.random() < 0.15) {
-        onIceSpray(worldX, this.avatarZ, direction)
-      }
+    if (!reduced) {
+      this.trail.update(x, motion.distance, motion.boost)
+      effects.spray(x, this.z, dx, motion.travel)
+      if (state.lastHitTime > this.lastHit) effects.burst('hit', x, 1, this.z)
+      if (deke && !this.deking) effects.burst('deke', x, .8, this.z)
+    } else {
+      this.trail.reset(x, motion.distance)
     }
-    this.prevAvatarX = state.avatarX
-
-    const bodyMat = this.body.material as THREE.MeshStandardMaterial
-    const color = state.isDekeInvincible ? this.dekeColor : this.normalColor
-    bodyMat.color.setHex(color)
-    bodyMat.emissive.setHex(color)
-    bodyMat.emissiveIntensity = 0.6 + Math.sin(now * 0.004) * 0.2
-
-    this.ring.rotation.z = now * 0.002
-    const ringMat = this.ring.material as THREE.MeshBasicMaterial
-    ringMat.color.setHex(color)
-
-    const glowMat = this.glow.material as THREE.MeshBasicMaterial
-    glowMat.color.setHex(color)
-    const baseOpacity = state.isDekeInvincible ? 0.25 : 0.12
-    glowMat.opacity = baseOpacity + Math.sin(now * 0.006) * 0.06
-    const glowScale = state.isDekeInvincible
-      ? 1.4 + Math.sin(now * 0.01) * 0.2
-      : 1.0
-    this.glow.scale.setScalar(glowScale)
+    this.prevX = x
+    this.deking = deke
+    this.lastHit = state.lastHitTime
   }
 }

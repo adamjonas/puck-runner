@@ -5,6 +5,8 @@ import {
   deleteProfile,
   getLeaderboard,
   loadProfiles,
+  recordPenaltyResult,
+  recordStickhandleResult,
   recordRunResult,
   markTutorialComplete,
   setTutorialComplete,
@@ -23,6 +25,68 @@ vi.stubGlobal('localStorage', {
 
 beforeEach(() => {
   storage.clear()
+})
+
+describe('stickhandle records', () => {
+  it.each(['Cora', 'Jamie'])('round trips the personal best for %s with other scores intact', name => {
+    addProfile('Jamie')
+    recordPenaltyResult(name, 4)
+    recordRunResult(name, { score: 80 })
+    expect(recordStickhandleResult(name.toUpperCase(), 84)?.stickhandleBest).toBe(84)
+    recordStickhandleResult(name, 12)
+    recordPenaltyResult(name, 5)
+    expect(loadProfiles().find(p => p.name === name)).toMatchObject({
+      highScore: 80, gamesPlayed: 1, penaltyBest: 5, stickhandleBest: 84, tutorialComplete: false,
+    })
+    expect(loadProfiles().find(p => p.name === 'Colby')?.stickhandleBest).toBeUndefined()
+  })
+
+  it('saves only a new record and never writes an anonymous result', () => {
+    loadProfiles()
+    const save = vi.spyOn(localStorage, 'setItem')
+    try {
+      recordStickhandleResult('', 21)
+      recordStickhandleResult('Cora', 0)
+      recordStickhandleResult('Cora', 54)
+      recordStickhandleResult('Cora', 54)
+      recordStickhandleResult('Cora', 23)
+      expect(save).toHaveBeenCalledTimes(1)
+    } finally { save.mockRestore() }
+  })
+
+  it.each([-1, 1.5, '27', null, 2 ** 53])('drops an invalid record %s without losing the profile', stickhandleBest => {
+    const profile = { ...BUILTIN_PROFILES[0], name: 'Sam', highScore: 31, stickhandleBest }
+    storage.set('puck-runner-profiles', JSON.stringify([profile]))
+    const sam = loadProfiles().find(p => p.name === 'Sam')!
+    expect(sam.stickhandleBest).toBeUndefined()
+    expect(sam.highScore).toBe(31)
+    expect(recordStickhandleResult('Sam', Number.NaN)).toBeNull()
+  })
+})
+
+describe('penalty records', () => {
+  it('saves built-in and custom personal bests separately from runner progress', () => {
+    addProfile('Jamie')
+    const before = loadProfiles()
+    expect(recordPenaltyResult('Cora', 4)?.penaltyBest).toBe(4)
+    expect(recordPenaltyResult('Cora', 2)?.penaltyBest).toBe(4)
+    expect(recordPenaltyResult('Jamie', 5)?.penaltyBest).toBe(5)
+    expect(loadProfiles()).toEqual(before.map(p => p.name === 'Colby' ? p
+      : { ...p, penaltyBest: p.name === 'Cora' ? 4 : 5 }))
+    recordRunResult('Jamie', { score: 73 })
+    expect(loadProfiles().find(p => p.name === 'Jamie')?.penaltyBest).toBe(5)
+  })
+
+  it('ignores impossible bests without losing the player or their run scores', () => {
+    const key = 'puck-runner-profiles'
+    const player = { ...BUILTIN_PROFILES[0], name: 'Alex', highScore: 145, penaltyBest: 8 }
+    storage.set(key, JSON.stringify([player]))
+    const profile = loadProfiles().find(p => p.name === 'Alex')!
+    expect(profile.highScore).toBe(145)
+    expect(profile.penaltyBest).toBeUndefined()
+    expect(recordPenaltyResult('Alex', 1.5)).toBeNull()
+    expect(recordPenaltyResult('Guest', 5)).toBeNull()
+  })
 })
 
 describe('loadProfiles', () => {

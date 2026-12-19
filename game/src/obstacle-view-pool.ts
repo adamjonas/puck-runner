@@ -1,11 +1,16 @@
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
+import { HIT_THRESHOLD, MOVING_HIT_HALF_WIDTH } from './collision-geometry'
 import type { Obstacle } from './game-state'
+
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
+import { gradient, groundPlane, paintTexture } from './rink-art'
+import { beaconMaterial, dressResurfacer } from './resurfacer-art'
 
 type ObstacleType = Obstacle['type']
 
 interface ObstacleViewPoolOptions {
-  scene: THREE.Scene
+  scene: THREE.Object3D
   rinkWidth: number
   farZ: number
   nearZ: number
@@ -13,148 +18,137 @@ interface ObstacleViewPoolOptions {
   maxObstacles: number
 }
 
+
+interface PoolItem {
+  root: THREE.Group
+  marker: THREE.Mesh
+  models: Map<ObstacleType, THREE.Group>
+  passedAt: number
+}
+
+/** Share geometry, materials and textures. A slot only attaches models it has used. */
 export class ObstacleViewPool {
-  private readonly scene: THREE.Scene
-  private readonly rinkWidth: number
-  private readonly farZ: number
-  private readonly nearZ: number
-  private readonly laneX: Record<string, number>
-  private readonly maxObstacles: number
+  private readonly beacon = beaconMaterial()
+  private readonly slots: PoolItem[] = []
+  private readonly templates = new Map<ObstacleType, THREE.Group>()
+  private readonly warning = new THREE.MeshBasicMaterial({
+    map: warningTexture(), transparent: true, depthWrite: false,
+  })
 
-  private readonly obstaclePool: THREE.Group[] = []
-  private readonly obstacleTypeMeshes: Map<ObstacleType, THREE.Object3D>[] = []
-  private readonly secondLanePool: THREE.Group[] = []
+  constructor(private readonly options: ObstacleViewPoolOptions) {
+    const { scene, rinkWidth, maxObstacles, nearZ, farZ } = options
+    const width = rinkWidth * .28
+    const footprint = new THREE.PlaneGeometry(width, (nearZ - farZ) * HIT_THRESHOLD * 2)
+    this.templates.set('boards', barrier(width, false))
+    this.templates.set('gate', barrier(width, true))
+    this.templates.set('snow', snowBank(width))
+    this.templates.set('zamboni', createZamboniObstacleGroup(width))
+    this.templates.set('crack', fracturedIce(width))
 
-  constructor(options: ObstacleViewPoolOptions) {
-    this.scene = options.scene
-    this.rinkWidth = options.rinkWidth
-    this.farZ = options.farZ
-    this.nearZ = options.nearZ
-    this.laneX = options.laneX
-    this.maxObstacles = options.maxObstacles
-
-    this.buildPool()
+    for (let i = 0; i < maxObstacles * 2; i++) {
+      const root = new THREE.Group()
+      const marker = new THREE.Mesh(footprint, this.warning)
+      marker.rotation.x = -Math.PI / 2
+      marker.position.y = .017
+      root.add(marker)
+      root.visible = false
+      scene.add(root)
+      this.slots.push({ root, marker, models: new Map(), passedAt: -1 })
+    }
   }
 
-  loadAsset(type: ObstacleType, path: string, targetWidth: number): void {
-    const loader = new GLTFLoader()
-    loader.load(
-      path,
-      (gltf) => {
-        this.installAsset(type, gltf.scene, targetWidth)
-      },
-      undefined,
-      (error) => {
-        console.warn(`[Renderer] Falling back to procedural ${type}:`, error)
-      },
-    )
-  }
-
-  update(obstacles: Obstacle[]): void {
-    for (let i = 0; i < this.maxObstacles; i++) {
-      const group = this.obstaclePool[i]
-      const meshes = this.obstacleTypeMeshes[i]
-      const secondGroup = this.secondLanePool[i]
-
-      if (i >= obstacles.length) {
-        group.visible = false
-        secondGroup.visible = false
-        continue
+  loadAsset(type: ObstacleType, path: string, width: number): void {
+    new GLTFLoader().load(path, ({ scene }) => {
+      if (type === 'zamboni') dressResurfacer(scene)
+      const model = normalizeAssetTemplate(scene, width)
+      const template = batchStaticMeshes(model)
+      if (type === 'zamboni') {
+        const glow = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 2.4), this.beacon)
+        glow.rotation.x = -.55
+        glow.position.set(0, new THREE.Box3().setFromObject(model).max.y, 0)
+        template.add(glow)
       }
+      this.templates.set(type, template)
+      for (const { root, models } of this.slots) {
+        const fallback = models.get(type)
+        if (fallback) root.remove(fallback)
+        models.delete(type)
+      }
+    }, undefined, error => console.warn(`[Renderer] Falling back to procedural ${type}:`, error))
+  }
 
+  reset(): void {
+    for (const slot of this.slots) {
+      slot.root.visible = false
+      slot.passedAt = -1
+    }
+  }
+
+  update(obstacles: Obstacle[], time: number, reduced: boolean): void {
+    const { maxObstacles, rinkWidth, laneX, farZ, nearZ } = this.options
+    this.warning.opacity = reduced ? 1 : .94 + Math.sin(time * .006) * .06
+    this.beacon.opacity = reduced ? .62 : .62 + .34 * Math.cos(time / 158)
+    for (let i = 0; i < maxObstacles; i++) {
       const obstacle = obstacles[i]
-      if (!obstacle.active) {
-        group.visible = false
-        secondGroup.visible = false
+      const main = this.slots[i * 2], other = this.slots[i * 2 + 1]
+      if (!obstacle?.active) {
+        main.root.visible = other.root.visible = false
+        main.passedAt = other.passedAt = -1
         continue
       }
-
-      group.visible = true
-
-      const worldZ = this.farZ + obstacle.y * (this.nearZ - this.farZ)
-      const worldX = obstacle.moving
-        ? (obstacle.movingX - 0.5) * this.rinkWidth
-        : (this.laneX[obstacle.lane] ?? 0)
-      group.position.set(worldX, 0, worldZ)
-
-      for (const [type, mesh] of meshes) {
-        mesh.visible = type === obstacle.type
-      }
-
-      if (obstacle.secondLane) {
-        const x2 = this.laneX[obstacle.secondLane] ?? 0
-        secondGroup.visible = true
-        secondGroup.position.set(x2, 0, worldZ)
-      } else {
-        secondGroup.visible = false
-      }
+      const z = farZ + obstacle.y * (nearZ - farZ)
+      const x = obstacle.moving ? (obstacle.movingX - .5) * rinkWidth : laneX[obstacle.lane]
+      this.place(main, obstacle, x, z, time, reduced)
+      if (obstacle.secondLane) this.place(other, obstacle, laneX[obstacle.secondLane], z, time, reduced)
+      else { other.root.visible = false; other.passedAt = -1 }
     }
   }
 
-  private buildPool(): void {
-    const laneW = this.rinkWidth * 0.28
+  private place(slot: PoolItem, obstacle: Obstacle, x: number, z: number, time: number, reduced: boolean): void {
+    const { root, models, marker } = slot
+    if (!obstacle.passed) slot.passedAt = -1
+    else if (slot.passedAt < 0) slot.passedAt = time
+    // Once the collision has resolved, clear the warning and collapse the
+    // obstacle before it can cover the puck or suggest a second hit.
+    const t = slot.passedAt < 0 ? 0 : reduced ? 1 : Math.min(1, (time - slot.passedAt) / 180)
+    root.visible = t < 1
+    if (!root.visible) return
+    root.position.set(x, 0, z)
+    root.scale.set(1 - t * t, (1 - t) ** 2, 1 - t * t)
+    marker.visible = !obstacle.passed
+    marker.scale.x = obstacle.moving ? MOVING_HIT_HALF_WIDTH * 2 / .28 : 1
 
-    for (let i = 0; i < this.maxObstacles; i++) {
-      const group = new THREE.Group()
-      group.visible = false
-      const meshes = new Map<ObstacleType, THREE.Object3D>()
-
-      const boardsGroup = createBoardsObstacleGroup(laneW)
-      boardsGroup.visible = false
-      group.add(boardsGroup)
-      meshes.set('boards', boardsGroup)
-
-      const zamboniGroup = createZamboniObstacleGroup(laneW)
-      zamboniGroup.visible = false
-      group.add(zamboniGroup)
-      meshes.set('zamboni', zamboniGroup)
-
-      const crackGroup = createCrackObstacleGroup(laneW)
-      crackGroup.visible = false
-      group.add(crackGroup)
-      meshes.set('crack', crackGroup)
-
-      const snowGroup = createSnowObstacleGroup(laneW)
-      snowGroup.visible = false
-      group.add(snowGroup)
-      meshes.set('snow', snowGroup)
-
-      const gateGroup = createGateObstacleGroup(laneW)
-      gateGroup.visible = false
-      group.add(gateGroup)
-      meshes.set('gate', gateGroup)
-
-      this.scene.add(group)
-      this.obstaclePool.push(group)
-      this.obstacleTypeMeshes.push(meshes)
-
-      const secondGroup = new THREE.Group()
-      secondGroup.visible = false
-      secondGroup.add(createSecondLaneGateGroup(laneW))
-      this.scene.add(secondGroup)
-      this.secondLanePool.push(secondGroup)
+    if (!models.has(obstacle.type)) {
+      const view = this.templates.get(obstacle.type)!.clone()
+      root.add(view)
+      models.set(obstacle.type, view)
+    }
+    for (const [type, model] of models) {
+      model.visible = type === obstacle.type
+      model.rotation.y = obstacle.moving && !reduced ? .36 * Math.sign(obstacle.movingTargetX - obstacle.movingX) : 0
     }
   }
+}
 
-  private installAsset(type: ObstacleType, template: THREE.Object3D, targetWidth: number): void {
-    const normalized = normalizeAssetTemplate(template, targetWidth)
-
-    normalized.traverse((node) => {
-      if (!(node as THREE.Mesh).isMesh) return
-      const mesh = node as THREE.Mesh
-      const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material]
-      const isOpaque = materials.every((material) => !material.transparent && material.opacity >= 1)
-      mesh.castShadow = isOpaque
-      mesh.receiveShadow = false
-    })
-
-    for (let i = 0; i < this.obstacleTypeMeshes.length; i++) {
-      const obstacleGroup = this.obstacleTypeMeshes[i].get(type)
-      if (!(obstacleGroup instanceof THREE.Group)) continue
-      obstacleGroup.clear()
-      obstacleGroup.add(normalized.clone(true))
-    }
+// Both original GLBs are rigid. Combine parts that share the same material
+// before cloning them, keeping the authored shading, windows and beacon.
+function batchStaticMeshes(model: THREE.Object3D): THREE.Group {
+  model.updateMatrixWorld()
+  const batches = new Map<THREE.Material, THREE.BufferGeometry[]>()
+  model.traverse(node => {
+    if (!(node instanceof THREE.Mesh) || Array.isArray(node.material)) return
+    const geometry = node.geometry.clone().applyMatrix4(node.matrixWorld)
+    const copies = batches.get(node.material) ?? []
+    copies.push(geometry)
+    batches.set(node.material, copies)
+  })
+  const group = new THREE.Group()
+  for (const [material, geometries] of batches) {
+    const merged = mergeGeometries(geometries)
+    if (merged) group.add(new THREE.Mesh(merged, material))
+    else for (const part of geometries) group.add(new THREE.Mesh(part, material))
   }
+  return group
 }
 
 function normalizeAssetTemplate(template: THREE.Object3D, targetWidth: number): THREE.Object3D {
@@ -170,28 +164,6 @@ function normalizeAssetTemplate(template: THREE.Object3D, targetWidth: number): 
   normalized.position.set(-center.x * scale, -bounds.min.y * scale, -center.z * scale)
 
   return normalized
-}
-
-function createBoardsObstacleGroup(laneW: number): THREE.Group {
-  const boardsGroup = new THREE.Group()
-  const boardMain = new THREE.Mesh(
-    new THREE.BoxGeometry(laneW, 1.8, 0.5),
-    new THREE.MeshStandardMaterial({ color: 0x8b5e3c, roughness: 0.8, metalness: 0 }),
-  )
-  boardMain.position.y = 0.9
-  boardMain.castShadow = true
-  boardsGroup.add(boardMain)
-
-  for (let p = 0; p < 3; p++) {
-    const plank = new THREE.Mesh(
-      new THREE.BoxGeometry(laneW + 0.2, 0.08, 0.55),
-      new THREE.MeshStandardMaterial({ color: 0x6d4c2a, roughness: 0.9 }),
-    )
-    plank.position.y = 0.4 + p * 0.6
-    boardsGroup.add(plank)
-  }
-
-  return boardsGroup
 }
 
 function createZamboniObstacleGroup(laneW: number): THREE.Group {
@@ -314,97 +286,128 @@ function createZamboniObstacleGroup(laneW: number): THREE.Group {
 
   return zamboniGroup
 }
-
-function createCrackObstacleGroup(laneW: number): THREE.Group {
-  const crackGroup = new THREE.Group()
-  const crackBase = new THREE.Mesh(
-    new THREE.PlaneGeometry(laneW, 2.5),
-    new THREE.MeshStandardMaterial({
-      color: 0x1a1a2e,
-      transparent: true,
-      opacity: 0.7,
-      roughness: 0.9,
-    }),
-  )
-  crackBase.rotation.x = -Math.PI / 2
-  crackBase.position.y = 0.02
-  crackGroup.add(crackBase)
-
-  for (let i = 0; i < 5; i++) {
-    const segment = new THREE.Mesh(
-      new THREE.BoxGeometry(0.15, 0.05, 0.8 + Math.random() * 0.5),
-      new THREE.MeshBasicMaterial({ color: 0x4a90d9 }),
-    )
-    segment.position.set((Math.random() - 0.5) * laneW * 0.6, 0.03, (Math.random() - 0.5) * 1.5)
-    segment.rotation.y = (Math.random() - 0.5) * 0.8
-    crackGroup.add(segment)
-  }
-
-  return crackGroup
+function warningTexture(): THREE.CanvasTexture {
+  return paintTexture(256, 256, ctx => {
+    ctx.fillStyle = gradient(ctx, 0, 256, '#ff541f00', '#ee5b1719', '#ff391641')
+    ctx.fillRect(0, 0, 256, 256)
+    ctx.save()
+    ctx.translate(128, 134)
+    ctx.scale(1, .56)
+    const shadow = ctx.createRadialGradient(0, 0, 0, 0, 0, 142)
+    shadow.addColorStop(0, '#0c1d44cd')
+    shadow.addColorStop(.55, '#1d3659a3')
+    shadow.addColorStop(1, '#15335500')
+    ctx.fillStyle = shadow
+    ctx.fillRect(-142, -142, 284, 284)
+    ctx.restore()
+    ctx.fillStyle = '#fc4316'
+    ctx.fillRect(0, 0, 4, 256)
+    ctx.fillRect(252, 0, 4, 256)
+    ctx.fillRect(0, 0, 256, 4)
+    ctx.fillRect(0, 241, 256, 15)
+    ctx.fillStyle = '#fff4da'
+    ctx.fillRect(0, 239, 256, 2)
+    ctx.transform(1, 0, -.65, 1, 0, 0)
+    for (let x = 146; x < 430; x += 25) ctx.fillRect(x, 241, 11, 15)
+  })
 }
 
-function createSnowObstacleGroup(laneW: number): THREE.Group {
-  const snowGroup = new THREE.Group()
-  const snowMound = new THREE.Mesh(
-    new THREE.SphereGeometry(1.5, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2),
-    new THREE.MeshStandardMaterial({ color: 0xf0f5ff, roughness: 0.95, metalness: 0 }),
-  )
-  snowMound.scale.set(laneW / 3, 1, 1.2)
-  snowMound.castShadow = true
-  snowGroup.add(snowMound)
-
-  for (let i = 0; i < 3; i++) {
-    const mound = new THREE.Mesh(
-      new THREE.SphereGeometry(0.5 + Math.random() * 0.4, 8, 6, 0, Math.PI * 2, 0, Math.PI / 2),
-      new THREE.MeshStandardMaterial({ color: 0xe8eeff, roughness: 0.95 }),
-    )
-    mound.position.set((Math.random() - 0.5) * laneW * 0.5, 0, (Math.random() - 0.5) * 0.8)
-    snowGroup.add(mound)
+function barrier(width: number, gate: boolean): THREE.Group {
+  const group = new THREE.Group()
+  const board = paintTexture(768, 160, ctx => {
+    ctx.fillStyle = gradient(ctx, 0, 160, '#ff9d3a', '#ff520f', '#d42410')
+    ctx.fillRect(0, 0, 768, 160)
+    ctx.save()
+    ctx.transform(1, 0, -.64, 1, 0, 0)
+    ctx.fillStyle = gate ? '#132b47' : '#fffaf0'
+    for (let x = -120; x < 980; x += 132) ctx.fillRect(x, 0, 53, 160)
+    ctx.restore()
+    ctx.lineWidth = 12
+    ctx.strokeStyle = '#932911'
+    ctx.strokeRect(0, 0, 768, 160)
+    ctx.lineWidth = 6
+    ctx.strokeStyle = '#fff9'
+    ctx.strokeRect(6, 6, 756, 148)
+    ctx.fillStyle = '#13243b'
+    ctx.fillRect(304, 0, 160, 160)
+    ctx.save()
+    ctx.translate(384, 80)
+    ctx.rotate(Math.PI / 4)
+    ctx.fillStyle = '#fff'
+    ctx.fillRect(-62, -16, 124, 32)
+    ctx.fillRect(-16, -62, 32, 124)
+    ctx.restore()
+  })
+  const frame = new THREE.MeshStandardMaterial({ color: 0x17253a, roughness: .45 })
+  const orange = new THREE.MeshStandardMaterial({ color: 0xf04b11 })
+  for (const x of [-.4, .4]) {
+    const base = new THREE.Mesh(new THREE.BoxGeometry(.8, .23, 2.2), frame)
+    base.position.set(x * width, .12, 0)
+    const post = new THREE.Mesh(new THREE.BoxGeometry(.33, gate ? 2.65 : 2.25, .44), orange)
+    post.position.set(x * width, gate ? 1.32 : 1.13, 0)
+    group.add(base, post)
   }
-
-  return snowGroup
+  const rail = new THREE.Mesh(new THREE.BoxGeometry(width * .96, gate ? 1.2 : 1.55, .34), frame)
+  rail.position.y = gate ? 2 : 1.31
+  const stripes = new THREE.Mesh(new THREE.PlaneGeometry(width * .94, gate ? 1.1 : 1.46), new THREE.MeshBasicMaterial({ map: board }))
+  stripes.position.set(0, rail.position.y, .18)
+  group.add(rail, stripes)
+  if (gate) {
+    const bar = rail.clone()
+    bar.scale.y = .34
+    bar.position.y = .76
+    const panel = stripes.clone()
+    panel.scale.y = .31
+    panel.position.y = .76
+    group.add(bar, panel)
+  }
+  return group
 }
 
-function createGateObstacleGroup(laneW: number): THREE.Group {
-  const gateGroup = new THREE.Group()
-  const gatePole1 = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.12, 0.12, 2.5, 8),
-    new THREE.MeshStandardMaterial({ color: 0xf39c12, roughness: 0.5 }),
-  )
-  gatePole1.position.set(-laneW * 0.45, 1.25, 0)
-  gatePole1.castShadow = true
-  gateGroup.add(gatePole1)
-
-  const gatePole2 = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.12, 0.12, 2.5, 8),
-    new THREE.MeshStandardMaterial({ color: 0xf39c12, roughness: 0.5 }),
-  )
-  gatePole2.position.set(laneW * 0.45, 1.25, 0)
-  gatePole2.castShadow = true
-  gateGroup.add(gatePole2)
-
-  const crossbar = new THREE.Mesh(
-    new THREE.BoxGeometry(laneW, 0.15, 0.15),
-    new THREE.MeshStandardMaterial({ color: 0xe74c3c, roughness: 0.4 }),
-  )
-  crossbar.position.y = 2.3
-  gateGroup.add(crossbar)
-
-  for (let i = 0; i < 3; i++) {
-    const bar = new THREE.Mesh(
-      new THREE.BoxGeometry(laneW, 0.1, 0.1),
-      new THREE.MeshStandardMaterial({ color: i % 2 === 0 ? 0xe74c3c : 0xf39c12 }),
-    )
-    bar.position.y = 0.6 + i * 0.7
-    gateGroup.add(bar)
+function snowBank(width: number): THREE.Group {
+  const group = new THREE.Group()
+  const ice = new THREE.MeshStandardMaterial({ color: 0xe5f9ff, roughness: .94, flatShading: true })
+  const chunk = new THREE.DodecahedronGeometry(1, 1)
+  for (const [x, z, radius] of [[-.29, .2, 1.22], [.22, -.58, 1.45], [0, 0, 2.04], [.24, .85, .86], [-.18, 1.2, .76]]) {
+    const mound = new THREE.Mesh(chunk, ice)
+    mound.position.set(x * width, 0, z)
+    mound.scale.set(1.24 * radius, radius, radius)
+    mound.rotation.y = x * 4
+    group.add(mound)
   }
-
-  return gateGroup
+  const orange = new THREE.MeshStandardMaterial({ color: 0xff4a0a, roughness: .58 })
+  const tape = new THREE.MeshBasicMaterial({ color: 0xffffea })
+  for (const sign of [-1, 1]) {
+    const cone = new THREE.Group()
+    const foot = new THREE.Mesh(new THREE.BoxGeometry(1, .14, 1), orange)
+    foot.position.y = .1
+    const tip = new THREE.Mesh(new THREE.CylinderGeometry(.09, .45, 1.58, 16), orange)
+    tip.position.y = .9
+    const stripe = new THREE.Mesh(new THREE.CylinderGeometry(.21, .29, .34, 16), tape)
+    stripe.position.y = 1.04
+    cone.add(foot, tip, stripe)
+    cone.position.set(sign * width * .37, 0, 1.3)
+    group.add(cone)
+  }
+  return batchStaticMeshes(group)
 }
 
-function createSecondLaneGateGroup(laneW: number): THREE.Group {
-  const source = createGateObstacleGroup(laneW)
-  const secondLaneGroup = new THREE.Group()
-  secondLaneGroup.add(...source.children.map((child) => child.clone()))
-  return secondLaneGroup
+function fracturedIce(width: number): THREE.Group {
+  const group = new THREE.Group()
+  const fissure = paintTexture(512, 256, ctx => {
+    ctx.fillStyle = '#0e335a'
+    ctx.strokeStyle = '#54abdf'
+    ctx.lineWidth = 11
+    ctx.beginPath()
+    for (let i = 0; i < 32; i++) {
+      const angle = Math.PI / 16 * i
+      const r = i % 2 ? .69 : .94
+      ctx.lineTo(256 + 256 * Math.cos(angle) * r, 128 + 128 * Math.sin(angle) * r)
+    }
+    ctx.closePath()
+    ctx.stroke()
+    ctx.fill()
+  })
+  group.add(groundPlane(width, width / 2, fissure, .03))
+  return group
 }

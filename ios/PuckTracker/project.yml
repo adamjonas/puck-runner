@@ -20,11 +20,14 @@ targets:
       - Sources
       - Assets.xcassets
     settings:
+      configs:
+        Debug:
+          # Device tests run the same pixel loop as games. An unoptimized
+          # Swift build can miss alternate camera frames at 720p.
+          SWIFT_OPTIMIZATION_LEVEL: "-O"
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.puckrunner.PuckTracker
         DEVELOPMENT_TEAM: ""
         GENERATE_INFOPLIST_FILE: false
         INFOPLIST_FILE: Info.plist
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-    info:
-      path: Info.plist

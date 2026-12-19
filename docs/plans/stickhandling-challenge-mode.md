@@ -1,5 +1,7 @@
 # Stickhandling Challenge Mode — Implementation Plan
 
+> **Superseded on 2026-12-18** by [stickhandle-count-mode.md](stickhandle-count-mode.md): 60 seconds, counting left/right zone crossings in the browser. Kept for reference only.
+
 ## Context
 
 Kids practice stickhandling during runner games, but the score is buried in the overall run score. There's no way to isolate and compete on stickhandling alone. This plan adds a dedicated **Stickhandling Challenge Mode** — a 30-second timed challenge where the player stickhandles as fast as possible, with its own leaderboard.

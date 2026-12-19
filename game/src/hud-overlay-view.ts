@@ -1,188 +1,148 @@
 import { GameState } from './game-state'
 import type { Announcer } from './announcer'
 import type { PlayerProfile } from './profiles'
-import { createHudOverlayElements } from './hud-overlay-parts'
-import {
-  formatProfileLabel,
-  GOLD,
-  GREEN,
-} from './overlay-utils'
+import { elapsedClock, hudMarkup, plainCallout, punch, show, updateText } from './hud-overlay-parts'
+import { formatProfileLabel } from './overlay-utils'
+import { reducedEffects } from './graphics-settings'
+import { PAUSE_RESUME_INPUT_WINDOW_MS } from './runtime-config'
 
 interface HudOverlayViewOptions {
   root: HTMLDivElement
+  onMenu?: () => void
 }
 
 export class HudOverlayView {
-  private readonly scoreEl: HTMLDivElement
-  private readonly multiplierEl: HTMLDivElement
-  private readonly livesEl: HTMLDivElement
-  private readonly dekeEl: HTMLDivElement
-  private readonly comboEl: HTMLDivElement
-  private readonly announcerBarEl: HTMLDivElement
-  private readonly announcerTextEl: HTMLSpanElement
-  private readonly speedEl: HTMLDivElement
-  private readonly stickhandlingEl: HTMLDivElement
-  private readonly latencyEl: HTMLDivElement
-  private readonly playerNameEl: HTMLDivElement
-  private readonly tutorialInstructionEl: HTMLDivElement
-  private readonly countdownOverlay: HTMLDivElement
-  private readonly countdownReadyEl: HTMLDivElement
-  private readonly countdownNumberEl: HTMLDivElement
+  private readonly hud = document.createElement('div')
+  private readonly nodes = new Map<string, HTMLElement>()
+  private lastScore = -1
+  private lastCoin = 0
+  private lastLives = 0
+  private lastStreak = -1
+  private lastMultiplier = -1
 
-  private lastComboText = ''
-  private lastComboUntil = 0
-  private comboFadeTimeout: ReturnType<typeof setTimeout> | null = null
-
-  constructor(options: HudOverlayViewOptions) {
-    const elements = createHudOverlayElements(options.root)
-    this.scoreEl = elements.scoreEl
-    this.multiplierEl = elements.multiplierEl
-    this.livesEl = elements.livesEl
-    this.dekeEl = elements.dekeEl
-    this.comboEl = elements.comboEl
-    this.announcerBarEl = elements.announcerBarEl
-    this.announcerTextEl = elements.announcerTextEl
-    this.speedEl = elements.speedEl
-    this.stickhandlingEl = elements.stickhandlingEl
-    this.latencyEl = elements.latencyEl
-    this.playerNameEl = elements.playerNameEl
-    this.tutorialInstructionEl = elements.tutorialInstructionEl
-    this.countdownOverlay = elements.countdownOverlay
-    this.countdownReadyEl = elements.countdownReadyEl
-    this.countdownNumberEl = elements.countdownNumberEl
+  constructor({ root, onMenu }: HudOverlayViewOptions) {
+    this.hud.hidden = true
+    this.hud.className = 'hud'
+    this.hud.innerHTML = hudMarkup
+    this.el('.leave-lesson').onclick = this.el('.recovery button').onclick = onMenu ?? null
+    const signal = this.el('.signal button')
+    const latency = this.el('#latency')
+    signal.onclick = () => {
+      latency.hidden = !latency.hidden
+      signal.setAttribute('aria-expanded', String(!latency.hidden))
+    }
+    root.append(this.hud)
   }
 
-  update(state: GameState, announcer: Announcer, activeProfile: PlayerProfile | null): void {
-    const now = state.now
-    const isPlaying = state.screen === 'playing'
+  private el(selector: string): HTMLElement {
+    let node = this.nodes.get(selector)
+    if (!node) {
+      node = this.hud.querySelector<HTMLElement>(selector)!
+      this.nodes.set(selector, node)
+    }
+    return node
+  }
 
-    if (state.screen === 'countdown') {
-      this.countdownOverlay.style.opacity = '1'
-      const remaining = Math.ceil((state.countdownEnd - now) / 1000)
-      this.countdownNumberEl.textContent = String(Math.max(1, Math.min(3, remaining)))
-      const name = activeProfile
-        ? formatProfileLabel(activeProfile, true)
-        : (state.playerName || 'Player')
-      this.countdownReadyEl.textContent = `${name}, ready?!?`
-    } else {
-      this.countdownOverlay.style.opacity = '0'
+  update(state: GameState, announcer: Announcer, profile: PlayerProfile | null): void {
+    const { screen, now } = state
+    const playing = screen === 'playing'
+    const practice = screen === 'tutorial'
+    const paused = screen === 'paused'
+    const counting = screen === 'countdown'
+    const go = playing && state.elapsed < 640
+    show(this.hud, playing || practice || paused || counting)
+    if (this.hud.hidden) return
+    const name = profile ? formatProfileLabel(profile, true) : state.playerName
+    show(this.el('.scoreboard'), playing)
+    show(this.el('.lesson'), practice)
+    show(this.el('.leave-lesson'), practice)
+    show(this.el('.lost-tracking'), paused)
+    show(this.el('.countdown'), counting || go)
+    if (paused) updateText(this.el('.recovery p'), state.trackingRecoveryText)
+    if (counting || go) {
+      const remaining = Math.max(0, state.countdownEnd - now)
+      this.el('.countdown').classList.toggle('go', go)
+      updateText(this.el('.drop-name'), name ? `Get ready, ${name}` : 'Get ready')
+      const number = this.el('.dial strong')
+      if (updateText(number, go ? 'Go!' : String(Math.max(1, Math.ceil(remaining / 1000))))) punch(number, 1.32, 310)
+      const sweep = this.el('.sweep')
+      sweep.style.strokeDashoffset = reducedEffects() ? '0' : String(1 - ((remaining - 1) % 1000 + 1) / 1000)
+    }
+    if (practice) {
+      const instruction = plainCallout(state.tutorialText)
+      updateText(this.el('.lesson strong'), instruction)
+      show(this.el('.lane-hint'), !state.trackerConnected && instruction.startsWith('Move left'))
+    }
+    if (playing) this.updateScoreboard(state, name)
+
+    const hasSignal = state.lastInputTime > 0 && (playing || practice)
+    show(this.el('.signal'), hasSignal)
+    if (hasSignal) {
+      const fresh = state.confidence >= .5 && now - state.lastInputTime < PAUSE_RESUME_INPUT_WINDOW_MS
+      this.el('.signal').classList.toggle('searching', !fresh)
+      updateText(this.el('.signal strong'), fresh ? 'Tracking' : 'Searching for ball')
+      if (!this.el('#latency').hidden) updateText(this.el('#latency'), state.latencyBreakdown || 'Waiting for timing data')
     }
 
-    this.playerNameEl.textContent = activeProfile
-      ? formatProfileLabel(activeProfile, true)
-      : (state.playerName || '')
-    this.playerNameEl.style.opacity = isPlaying && state.playerName ? '1' : '0'
+    show(this.el('.handling'), playing && state.touchStreak > 0)
+    if (state.touchStreak > 0) updateText(this.el('.handling b'), 'Stickhandling ×' + state.touchStreak)
+    show(this.el('.deke'), playing && state.elapsed >= GameState.DEKE_UNLOCK_MS - 10000)
+    if (!this.el('.deke').hidden) this.updateDeke(state)
 
-    this.scoreEl.textContent = String(state.score)
-    this.scoreEl.style.color = state.multiplier > 1 ? GOLD : '#fff'
-    this.scoreEl.style.opacity = isPlaying ? '1' : '0'
-
-    if (state.multiplier > 1 && isPlaying) {
-      this.multiplierEl.textContent = `${state.multiplier}x`
-      this.multiplierEl.style.opacity = '1'
-    } else {
-      this.multiplierEl.style.opacity = '0'
+    const hit = playing && now - state.lastHitTime < 700
+    const combo = playing && state.comboText && now < state.comboTextUntil
+    show(this.el('.ice-flash'), hit)
+    const text = hit ? 'Hit · Lane blocked' : combo ? state.comboText : playing && !go ? announcer.getCurrentText() : ''
+    const callout = this.el('.callout')
+    show(callout, !!text)
+    if (text) {
+      callout.classList.toggle('hit', hit)
+      callout.classList.toggle('bonus', !!combo && !hit)
+      const label = this.el('.callout strong')
+      if (updateText(label, plainCallout(text))) punch(label, 1.2)
     }
+  }
 
-    if (isPlaying) {
-      let hearts = ''
-      for (let i = 0; i < 3; i++) {
-        hearts += i < state.lives ? '\u2764\uFE0F' : '\u{1F5A4}'
-        hearts += ' '
-      }
-      this.livesEl.textContent = hearts.trim()
-      this.livesEl.style.opacity = '1'
-    } else {
-      this.livesEl.style.opacity = '0'
+  private updateScoreboard(state: GameState, name: string): void {
+    const score = this.el('.score')
+    if (state.score !== this.lastScore) {
+      updateText(score, state.score.toLocaleString())
+      if (state.lastCoinCollectTime > this.lastCoin) punch(score, 1.19)
+      this.lastScore = state.score
+      this.lastCoin = state.lastCoinCollectTime
     }
-
-    if (isPlaying) {
-      if (!state.isDekeUnlocked) {
-        const remainingMs = GameState.DEKE_UNLOCK_MS - state.elapsed
-        if (remainingMs <= 10000) {
-          const remaining = Math.ceil(remainingMs / 1000)
-          this.dekeEl.textContent = `🎯 DEKE in ${remaining}s`
-          this.dekeEl.style.background = 'rgba(0,0,0,0.5)'
-          this.dekeEl.style.color = 'rgba(255,255,255,0.4)'
-          this.dekeEl.style.opacity = '1'
-        } else {
-          this.dekeEl.style.opacity = '0'
-        }
-      } else if (state.isDekeReady) {
-        this.dekeEl.textContent = '\u2193 DEKE'
-        this.dekeEl.style.background = 'rgba(46, 204, 113, 0.3)'
-        this.dekeEl.style.color = GREEN
-        this.dekeEl.style.opacity = '1'
-      } else {
-        const cdRemaining = Math.max(0, state.dekeCooldownUntil - now)
-        const cdSecs = (cdRemaining / 1000).toFixed(1)
-        this.dekeEl.textContent = `DEKE ${cdSecs}s`
-        this.dekeEl.style.background = 'rgba(0,0,0,0.5)'
-        this.dekeEl.style.color = 'rgba(255,255,255,0.4)'
-        this.dekeEl.style.opacity = '1'
-      }
-    } else {
-      this.dekeEl.style.opacity = '0'
+    if (state.lives !== this.lastLives) {
+      const lives = this.el('.lives')
+      Array.from(lives.children).forEach((heart, index) => heart.classList.toggle('lost', index >= state.lives))
+      lives.setAttribute('aria-label', state.lives + ' lives remaining')
+      if (state.lives < this.lastLives) punch(lives, 1.2)
+      this.lastLives = state.lives
     }
-
-    if (isPlaying && state.comboText && now < state.comboTextUntil) {
-      if (state.comboText !== this.lastComboText || state.comboTextUntil !== this.lastComboUntil) {
-        this.lastComboText = state.comboText
-        this.lastComboUntil = state.comboTextUntil
-        this.comboEl.textContent = state.comboText
-        this.comboEl.style.opacity = '1'
-
-        if (this.comboFadeTimeout !== null) {
-          clearTimeout(this.comboFadeTimeout)
-        }
-
-        const displayMs = state.comboTextUntil - now
-        this.comboFadeTimeout = setTimeout(() => {
-          this.comboEl.style.opacity = '0'
-          this.comboFadeTimeout = null
-        }, Math.max(0, displayMs - 400))
-      }
-    } else if (!state.comboText || now >= state.comboTextUntil) {
-      if (this.lastComboText) {
-        this.comboEl.style.opacity = '0'
-        this.lastComboText = ''
-      }
+    if (state.coinStreak !== this.lastStreak || state.multiplier !== this.lastMultiplier) {
+      const multiplier = this.el('.multiplier')
+      updateText(multiplier, state.multiplier + '×')
+      if (state.multiplier > this.lastMultiplier && this.lastMultiplier > 0) punch(multiplier, 1.4, 380)
+      const goal = GameState.STREAK_FOR_MULTIPLIER
+      const count = state.multiplier === GameState.MAX_MULTIPLIER ? goal : state.coinStreak
+      const streak = this.el('.streak')
+      streak.setAttribute('aria-valuemax', String(goal))
+      streak.setAttribute('aria-valuenow', String(count))
+      this.el('.streak i').style.transform = `scaleX(${count / goal})`
+      this.lastStreak = state.coinStreak
+      this.lastMultiplier = state.multiplier
     }
+    updateText(this.el('.timer'), elapsedClock(state.elapsed))
+    updateText(this.el('.pace b'), state.speed.toFixed(1) + '×')
+    updateText(this.el('.player'), name || 'Score')
+  }
 
-    const announcerText = announcer.getCurrentText()
-    if (announcerText) {
-      this.announcerTextEl.textContent = announcerText
-      this.announcerBarEl.style.opacity = '1'
-    } else {
-      this.announcerBarEl.style.opacity = '0'
-    }
-
-    if (isPlaying) {
-      this.speedEl.textContent = `${state.speed.toFixed(1)}x`
-      this.speedEl.style.opacity = '1'
-    } else {
-      this.speedEl.style.opacity = '0'
-    }
-
-    if ((isPlaying || state.screen === 'tutorial') && state.stickhandlingActive) {
-      this.stickhandlingEl.textContent = `STICKHANDLING ${state.stickhandlingFrequency.toFixed(1)}Hz`
-      this.stickhandlingEl.style.opacity = '1'
-    } else {
-      this.stickhandlingEl.style.opacity = '0'
-    }
-
-    if (state.latencyBreakdown) {
-      this.latencyEl.textContent = state.latencyBreakdown
-      this.latencyEl.style.opacity = '1'
-    } else {
-      this.latencyEl.style.opacity = '0'
-    }
-
-    if (state.screen === 'tutorial' && state.tutorialText) {
-      this.tutorialInstructionEl.textContent = state.tutorialText
-      this.tutorialInstructionEl.style.opacity = '1'
-    } else {
-      this.tutorialInstructionEl.style.opacity = '0'
-    }
+  private updateDeke(state: GameState): void {
+    const remaining = state.isDekeUnlocked ? state.dekeCooldownUntil - state.now : GameState.DEKE_UNLOCK_MS - state.elapsed
+    const text = state.isDekeInvincible ? 'Deke active' : state.isDekeReady ? '↓ Deke ready' : `Deke in ${Math.ceil(Math.max(0, remaining) / 1000)}s`
+    updateText(this.el('.deke b'), text)
+    this.el('.deke').classList.toggle('ready', state.isDekeReady)
+    this.el('.deke').classList.toggle('active', state.isDekeInvincible)
+    const progress = 1 - Math.min(1, Math.max(0, remaining / GameState.DEKE_COOLDOWN_MS))
+    this.el('.deke i').style.transform = `scaleX(${progress})`
   }
 }

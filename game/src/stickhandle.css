@@ -1,0 +1,93 @@
+.stickhandle {
+  position: absolute; inset: 0; font-size: clamp(12px, min(1.55vw, 2.4vh), 35px);
+  --sh-shade: linear-gradient(125deg, #061631fa, #0b3051f7);
+}
+.stickhandle button { pointer-events: auto; }
+.sh-play {
+  position: absolute; inset: 0; overflow: hidden;
+  background: linear-gradient(180deg, #010f29d6, transparent 28%, transparent 78%, #04122a7a);
+}
+.sh-play header {
+  position: absolute; top: 3vh; left: 3vw; display: flex; gap: .9em; align-items: center;
+  text-shadow: 0 .1em .35em #000;
+}
+.sh-play header strong {
+  display: block; max-width: 12vw; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  font: italic 800 1.45em/1.15 var(--display); text-transform: uppercase;
+}
+.sh-board {
+  position: relative; width: min(36em, 54vw); display: grid; grid-template-columns: 1fr 1.2fr 1fr;
+  align-items: center; text-align: center; margin: 2.8vh auto 0;
+  padding: .7em .8em 1em; isolation: isolate; animation: enter .3s ease-out;
+}
+.sh-board::before, .sh-prompt::before {
+  content: ''; position: absolute; inset: 0; transform: skew(-8deg); z-index: -1; border-radius: .32em;
+  background: var(--sh-shade); border: 1px solid #72a7cb; box-shadow: 0 .22em .5em #00143955, inset 0 2px #fff1;
+}
+.sh-board > div:nth-child(2) { border-inline: 1px solid #6784a580; transform: skew(-8deg); }
+.sh-board > div:nth-child(2) > span { display: block; transform: skew(8deg); }
+.sh-board strong {
+  display: block; font: italic 800 3.15em/.98 var(--display); font-variant-numeric: tabular-nums;
+  text-shadow: 0 .06em #07577a;
+}
+.sh-board .sh-count { font-size: 4.3em; font-style: normal; color: var(--gold); text-shadow: 0 .05em #9a4f10; }
+.sh-time { color: var(--cyan); }
+.sh-track {
+  position: absolute; inset: auto .88em -.16em .16em; height: .33em; border-radius: .15em;
+  overflow: hidden; background: #184669; transform: skew(-8deg);
+}
+.sh-track i { display: block; height: 100%; transform-origin: left; background: var(--cyan); }
+.sh-board.urgent .sh-time { color: #ff9459; }
+.sh-board.urgent .sh-track i { background: var(--fire); }
+.sh-ready {
+  position: absolute; top: 38%; inset-inline: 0; text-align: center;
+  font: italic 800 14vh/1 var(--display); text-transform: uppercase; color: #fff;
+  -webkit-text-stroke: .045em #041831; paint-order: stroke fill; text-shadow: 0 .05em #041831, 0 .07em .2em #12365880;
+}
+.sh-prompt {
+  position: absolute; left: 50%; bottom: 5vh; transform: translateX(-50%); isolation: isolate;
+  display: flex; align-items: center; justify-content: center; width: max-content; max-width: 92vw;
+  gap: .65em; padding: .55em 1.25em; text-align: center; text-wrap: balance;
+  font: italic 800 1.5em/1.08 var(--display); text-transform: uppercase; letter-spacing: .025em;
+}
+.sh-prompt .icon { color: var(--gold); width: 1.2em; height: 1.2em; }
+.sh-prompt .icon:first-child { transform: rotate(180deg); }
+.sh-prompt.left .icon:last-child, .sh-prompt.right .icon:first-child, .sh-prompt.waiting .icon { display: none; }
+.sh-prompt.waiting { color: var(--gold); }
+.sh-final {
+  position: absolute; inset: 0; display: grid; isolation: isolate; overflow: auto; pointer-events: auto;
+  background: linear-gradient(90deg, #031127f5, #031127dd 28%, transparent 62%),
+    url('/art/breakaway.webp') center / cover no-repeat, var(--ink);
+  animation: whistle .4s ease-out;
+}
+.sh-final section { position: relative; margin: auto 0 auto max(7vw, 50vw - 35em); width: min(40vw, 25em); padding: 2em 0; }
+.sh-final .eyebrow { display: flex; gap: .7em; align-items: center; color: var(--cyan); }
+.sh-final .eyebrow .icon { font-size: 1.8em; }
+.sh-final h2 { font: italic 800 5.1em/1 var(--display); text-transform: uppercase; text-shadow: 0 .04em #21517e; }
+.sh-total { display: flex; align-items: baseline; gap: .5em; font: italic 800 2em/1 var(--display); text-transform: uppercase; }
+.sh-total strong { font-size: 3.5em; color: var(--cyan); }
+.sh-final.record .sh-total strong { color: var(--gold); }
+.sh-summary { margin: 1em 0 .5em; color: var(--frost); font-size: 1.13em; overflow-wrap: anywhere; }
+.sh-recenter { height: 1.2em; margin-top: 1em; color: var(--cyan); text-align: center; font-size: .9em; }
+.sh-final:not(.has-tracker) .gesture { display: none; }
+.sh-replay i { background: var(--gold); transform-origin: left; }
+
+@media (max-aspect-ratio: 5/4), (max-width: 780px) {
+  .sh-play header > div { display: none; }
+  .sh-board { width: min(35em, 73vw); }
+}
+@media (max-aspect-ratio: 1/1) {
+  .stickhandle { font-size: clamp(11px, min(3.4vw, 2.6vh), 26px); }
+  .sh-play header > div { display: block; }
+  .sh-play header strong { max-width: 77vw; }
+  .sh-board { width: 90vw; margin-top: calc(5vh + 3em); }
+  .sh-ready { top: 33%; }
+  .sh-final { background: linear-gradient(0deg, var(--ink) 40%, #031127d9 56%, transparent 80%),
+    url('/art/breakaway.webp') 82% top / auto 68% no-repeat, var(--ink); }
+  .sh-final section { margin: auto auto 0; width: min(87vw, 25em); text-align: center; }
+  .sh-final .eyebrow, .sh-total { justify-content: center; }
+}
+@media (max-height: 520px) and (orientation: landscape) {
+  .stickhandle { font-size: clamp(9px, 2.7vh, 13px); }
+  .sh-final section { width: 25em; padding: 1.3em 0; }
+}

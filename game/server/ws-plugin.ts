@@ -1,3 +1,5 @@
+import { mkdirSync, createWriteStream, type WriteStream } from 'node:fs'
+import path from 'node:path'
 import type { Plugin, ViteDevServer } from 'vite'
 import { WebSocketServer, WebSocket } from 'ws'
 import trackerConfig from '../../shared/tracker-config.json'
@@ -21,11 +23,23 @@ export function wsRelayPlugin(): Plugin {
   let wss: WebSocketServer | null = null
   const trackers = new Set<WebSocket>()
   const games = new Set<WebSocket>()
+  const shouldRecordTracking = process.env.RECORD_TRACKING === '1'
+  let trackingLog: WriteStream | null = null
 
   return {
     name: 'ws-relay',
 
     configureServer(server: ViteDevServer) {
+      if (shouldRecordTracking) {
+        const recordingsDir = path.resolve(process.cwd(), 'recordings')
+        mkdirSync(recordingsDir, { recursive: true })
+        const sessionTimestamp = new Date().toISOString().replaceAll(':', '-')
+        const recordingPath = path.join(recordingsDir, `session-${sessionTimestamp}.ndjson`)
+        trackingLog = createWriteStream(recordingPath, { flags: 'a' })
+        server.httpServer?.once('close', () => trackingLog?.end())
+        console.log(`[ws-relay] Recording tracker messages to ${recordingPath}`)
+      }
+
       // Attach WS server to Vite's HTTP server
       wss = new WebSocketServer({ noServer: true })
 
@@ -52,6 +66,7 @@ export function wsRelayPlugin(): Plugin {
           ws.on('message', (data) => {
             // Relay tracker input to all game clients
             const msg = data.toString()
+            trackingLog?.write(`${msg}\n`)
             for (const game of games) {
               if (game.readyState === WebSocket.OPEN) {
                 game.send(msg)

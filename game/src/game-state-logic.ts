@@ -3,7 +3,7 @@ import {
   BASE_SCROLL_SPEED,
   DEKE_UNLOCK_MS,
   GAME_OVER_ACTION_HOLD_MS,
-  LANE_TRANSITION_SPEED,
+  LANE_TRANSITION_MS,
   MAX_MULTIPLIER,
   SPEED_RAMP_RATE,
   STREAK_FOR_MULTIPLIER,
@@ -52,7 +52,13 @@ export interface ResetStateValues {
   stickhandlingActive: boolean
   stickhandlingFrequency: number
   stickhandlingStreakStart: number
+  stickhandlingLastActiveTime: number
   silkyMittsAwarded: boolean
+  pendingTouches: number
+  touchStreak: number
+  lastTouchTime: number
+  touchBaseline: number | null
+  touchSimulation: { since: number; paid: number } | null
   coinStreak: number
   multiplier: number
   lastDekeSuccessTime: number
@@ -71,7 +77,6 @@ export interface ResetStateValues {
 export function createRunState(random: () => number = Math.random): RunState {
   return {
     lastSurvivalTick: 0,
-    lastStickhandlingTick: 0,
     lastSpeedMilestone: 1.0,
     firstCoinAnnounced: false,
     dekeUnlockAnnounced: false,
@@ -105,7 +110,13 @@ export function createResetStateValues(): ResetStateValues {
     stickhandlingActive: false,
     stickhandlingFrequency: 0,
     stickhandlingStreakStart: 0,
+    stickhandlingLastActiveTime: 0,
     silkyMittsAwarded: false,
+    pendingTouches: 0,
+    touchStreak: 0,
+    lastTouchTime: 0,
+    touchBaseline: null,
+    touchSimulation: null,
     coinStreak: 0,
     multiplier: 1,
     lastDekeSuccessTime: 0,
@@ -134,13 +145,14 @@ export function updateAvatarPosition(
   avatarX: number,
   targetAvatarX: number,
   dt: number,
+  remainingMs = LANE_TRANSITION_MS - dt,
 ): number {
-  const diff = targetAvatarX - avatarX
-  if (Math.abs(diff) < 0.001) {
-    return targetAvatarX
-  }
-
-  return avatarX + diff * Math.min(1, dt * LANE_TRANSITION_SPEED)
+  if (remainingMs <= 0 || Math.abs(targetAvatarX - avatarX) < 0.001) return targetAvatarX
+  if (dt <= 0) return avatarX
+  // Quadratic deceleration from the visible position. Ratios telescope across
+  // frames, so the puck reaches its lane at the specified time on any display.
+  const ratio = remainingMs / (remainingMs + dt)
+  return targetAvatarX + (avatarX - targetAvatarX) * ratio * ratio
 }
 
 export function computeSpeed(elapsed: number): number {

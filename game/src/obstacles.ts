@@ -6,8 +6,7 @@ import { activateObstacle, createInactiveObstacle, resetObstacle } from './world
 const POOL_SIZE = 20
 const LANES: Lane[] = ['left', 'center', 'right']
 const OBSTACLE_TYPES: Obstacle['type'][] = ['boards', 'zamboni', 'crack', 'snow']
-const PLAYER_Y = 0.75
-const HIT_THRESHOLD = 0.05
+import { PLAYER_Y, HIT_THRESHOLD, MOVING_HIT_HALF_WIDTH } from './collision-geometry'
 const MIN_SPAWN_INTERVAL = 500 // ms at current speed
 
 export type CollisionResult = 'hit' | 'deke_success' | 'passed' | null
@@ -211,7 +210,7 @@ export function updateObstacles(state: GameState, dt: number, viewportHeight: nu
 
 /** Check if player's X position overlaps with an obstacle's X position */
 function isPlayerOverlapping(obs: Obstacle, state: GameState): boolean {
-  const hitWidth = 0.12 // how close in X the player needs to be to collide
+  const hitWidth = MOVING_HIT_HALF_WIDTH
 
   if (obs.moving) {
     // Moving obstacle: check continuous X position
