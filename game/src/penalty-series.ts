@@ -1,7 +1,9 @@
-import { TRACKED_MOVE_MS } from './runtime-config'
+import { TRACKED_MOVE_MS, TRACKING_CONFIDENCE_SOLID } from './runtime-config'
 
 /** One-on-one hockey. All measurements are in rink units and milliseconds.
- * The goalie and the aiming guide use the very same shot projection. */
+ * The goalie and the aiming guide use the very same shot projection.
+ * Keys and buttons shoot when told to. A tracked ball has no shot gesture:
+ * the puck releases itself once a cut has beaten the goalie. */
 export const PENALTY_SHOTS = 5
 export const GOALS_TO_WIN = 3
 export const NET = {
@@ -36,7 +38,7 @@ const COMMIT_MS = [350, 450, 375, 525, 450]
 const RECOVERY_MS = [735, 625, 525, 445, 370]
 const CENTER_HOLD_MS = 120
 const FIRST_MOVE_MS = 24
-export const PENALTY_CONFIDENCE = .5
+export const PENALTY_CONFIDENCE = TRACKING_CONFIDENCE_SOLID
 
 export function clamp01(x: number): number { return Math.max(0, Math.min(1, x)) }
 export function smoothStep(x: number): number {
@@ -63,7 +65,6 @@ export class PenaltySeries {
   shot: Shot | null = null
   controls: Controls | null = null
   centered = false
-  private armed = false
   private centerAt: number | null = null
   private firstSide: Side | 0 = 0
   private firstSideAt = 0
@@ -98,8 +99,8 @@ export class PenaltySeries {
     return Math.abs(x - this.diveTarget(x)) > PAD_REACH
   }
 
-  /** A fresh center hold prevents the last shot's follow-through starting the next one. */
-  track(side: Side | 0, pulledBack: boolean, confidence: number, now: number): void {
+  /** A fresh center hold prevents the last cut's follow-through starting the next shot. */
+  track(side: Side | 0, confidence: number, now: number): void {
     const choosing = this.phase === 'complete'
     if (!choosing && (this.controls === 'manual' || (this.phase !== 'ready' && this.phase !== 'approach'))) return
     if (confidence < PENALTY_CONFIDENCE) {
@@ -107,7 +108,7 @@ export class PenaltySeries {
       return
     }
     if ((this.phase === 'ready' || choosing) && !this.centered) {
-      if (side || pulledBack) this.centerAt = null
+      if (side) this.centerAt = null
       else {
         this.centerAt ??= now
         this.centered = now - this.centerAt >= CENTER_HOLD_MS
@@ -115,13 +116,9 @@ export class PenaltySeries {
       if (!this.centered) return
     }
     if (choosing) return
-    // Reject a one-frame jump or a pull while lining up. Once underway,
-    // take cuts directly so the confirmation never costs a shooting window.
+    // Reject a one-frame jump while lining up. Once underway, take cuts
+    // directly so the confirmation never costs a shooting window.
     if (this.phase === 'ready') {
-      if (pulledBack) {
-        this.loseSignal()
-        return
-      }
       if (this.firstSide !== side) {
         this.firstSide = side
         this.firstSideAt = now
@@ -129,12 +126,10 @@ export class PenaltySeries {
       if (!side || now - this.firstSideAt < FIRST_MOVE_MS) return
     }
     if (side && side !== this.aim) this.cut(side, 'ball')
-    if (pulledBack && this.armed) this.shoot()
-    this.armed = !pulledBack
   }
 
   loseSignal(): void {
-    this.armed = this.centered = false
+    this.centered = false
     this.centerAt = null
     this.firstSide = 0
   }
@@ -161,7 +156,7 @@ export class PenaltySeries {
       contactX, contactMs: this.contactMs(), startGoalieX: this.goalieX,
       finalGoalieX, reactionMs: Math.min(this.recoverMs, this.contactMs()), goal,
       feedback: goal ? 'You caught the goalie leaning.'
-        : this.wasOpen ? 'Shoot sooner after the cut.'
+        : this.wasOpen ? (this.controls === 'ball' ? 'Stay on the open side after the cut.' : 'Shoot sooner after the cut.')
         : this.triedCut ? 'Wait for the goalie to lean, then cut back.'
         : 'Draw the goalie out, then switch sides.',
     }
@@ -215,7 +210,9 @@ export class PenaltySeries {
       const speed = this.committed ? .011 : .005 + this.attempt * .0006
       this.goalieX = moveTo(this.goalieX, target, STEP_MS * speed)
       if (this.open) this.wasOpen = true
-      if (this.remainingMs === 0) this.shoot()
+      // The ball's shot: carry the puck across, then let it go while the net is open.
+      const across = Math.abs(this.puckX - this.aim * NET.carryX) < 1e-6
+      if (this.remainingMs === 0 || (this.controls === 'ball' && this.open && across)) this.shoot()
     } else if (this.phase === 'flight') {
       const shot = this.shot!
       const t = (this.phaseMs - shot.reactionMs) / Math.max(1, shot.contactMs - shot.reactionMs)

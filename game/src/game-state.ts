@@ -1,11 +1,8 @@
 import type { Lane, TrackingInput } from '@shared/protocol'
 import type { GameScreenState } from './game-state-types'
-import { TRACKED_MOVE_MS } from './runtime-config'
+import { recentTrackingSample, TRACKED_MOVE_MS, TRACKING_CONFIDENCE_MIN } from './runtime-config'
 import {
   BASE_SCROLL_SPEED as BASE_SCROLL_SPEED_VALUE,
-  DEKE_COOLDOWN_MS as DEKE_COOLDOWN_MS_VALUE,
-  DEKE_INVINCIBLE_MS as DEKE_INVINCIBLE_MS_VALUE,
-  DEKE_UNLOCK_MS as DEKE_UNLOCK_MS_VALUE,
   GAME_OVER_ACTION_HOLD_MS as GAME_OVER_ACTION_HOLD_MS_VALUE,
   LANE_TRANSITION_MS as LANE_TRANSITION_MS_VALUE,
   LANE_TRANSITION_SPEED as LANE_TRANSITION_SPEED_VALUE,
@@ -21,7 +18,6 @@ import {
   createResetStateValues,
   createRunState as createRunStateValue,
   getCurrentSpeed,
-  isDekeUnlocked as isDekeUnlockedValue,
   resolveLifeLost,
   updateAvatarPosition,
   updateGameOverActionState,
@@ -29,6 +25,7 @@ import {
 import type { Coin, GameOverAction, Obstacle, RunState } from './game-state-types'
 import { resetCoin, resetObstacle } from './world-entities'
 import { PenaltySeries, type PenaltyEvent } from './penalty-series'
+import { DefenderRush, type RushEvent } from './defender-rush'
 import { StickhandleRun, type StickhandleEvent } from './stickhandle-run'
 export type { Coin, GameOverAction, Obstacle, RunState } from './game-state-types'
 
@@ -48,10 +45,11 @@ export class GameState {
   screen: GameScreenState = 'title'
   penalty: PenaltySeries | null = null
   stickhandle: StickhandleRun | null = null
+  rush: DefenderRush | null = null
 
   // Tutorial
   tutorialActive = false
-  tutorialText = '' // current instruction text, set by TutorialManager via main.ts
+  tutorialText = ''
 
   // Avatar position (0.0 = left edge, 1.0 = right edge)
   avatarX = 0.5
@@ -73,7 +71,11 @@ export class GameState {
   cameraConfidence = 0
   playerView = false
   cameraFacingPlayer = false
+  /** Estimated capture time on the browser clock, or 0 before the first sample. */
   lastInputTime = 0
+  trackingFresh(minimum = TRACKING_CONFIDENCE_MIN, now = this.now): boolean {
+    return !this.trackingPause && this.confidence >= minimum && recentTrackingSample(this.lastInputTime, now)
+  }
   trackingRecoveryText = ''
   lastHitTime = -Infinity
 
@@ -92,13 +94,6 @@ export class GameState {
   speed = 1.0 // multiplier, starts at 1.0
   static readonly BASE_SCROLL_SPEED = BASE_SCROLL_SPEED_VALUE
   static readonly SPEED_RAMP_RATE = SPEED_RAMP_RATE_VALUE
-
-  // Deke
-  dekeActive = false
-  dekeInvincibleUntil = 0 // timestamp
-  dekeCooldownUntil = 0 // timestamp
-  static readonly DEKE_INVINCIBLE_MS = DEKE_INVINCIBLE_MS_VALUE
-  static readonly DEKE_COOLDOWN_MS = DEKE_COOLDOWN_MS_VALUE
 
   // Stickhandling
   stickhandlingActive = false
@@ -120,7 +115,6 @@ export class GameState {
   static readonly MAX_MULTIPLIER = MAX_MULTIPLIER_VALUE
 
   // Combo tracking
-  lastDekeSuccessTime = 0
   lastCoinCollectTime = 0
   comboText = ''
   comboTextUntil = 0
@@ -174,21 +168,6 @@ export class GameState {
     return this.currentSpeed * dtMs / 1000
   }
 
-  /** Deke unlocks after 60 seconds of play */
-  static readonly DEKE_UNLOCK_MS = DEKE_UNLOCK_MS_VALUE
-
-  get isDekeUnlocked(): boolean {
-    return isDekeUnlockedValue(this.elapsed)
-  }
-
-  get isDekeReady(): boolean {
-    return this.isDekeUnlocked && this.now > this.dekeCooldownUntil
-  }
-
-  get isDekeInvincible(): boolean {
-    return this.now < this.dekeInvincibleUntil
-  }
-
   get isLaneTransitioning(): boolean {
     return this.now < this.transitionEnd
   }
@@ -196,6 +175,7 @@ export class GameState {
   reset(): void {
     this.penalty = null
     this.stickhandle = null
+    this.rush = null
     this.trackingRecoveryText = ''
     // A disconnected tracker can pause the current run. A later keyboard
     // run must not inherit its stale input and immediately pause again.
@@ -222,6 +202,12 @@ export class GameState {
     this.screen = 'penalty'
   }
 
+  startRush(previousBest = 0, onEvent?: (name: RushEvent) => void): void {
+    this.reset()
+    this.rush = new DefenderRush(this.trackerConnected, previousBest, onEvent)
+    this.screen = 'rush'
+  }
+
   startStickhandle(previousBest = 0, onEvent?: (name: StickhandleEvent) => void): void {
     this.reset()
     this.stickhandle = new StickhandleRun(previousBest, onEvent)
@@ -237,18 +223,24 @@ export class GameState {
     this.speed = speed
   }
 
+  resetStickhandling(): void {
+    this.stickhandlingActive = false
+    this.stickhandlingFrequency = 0
+    this.stickhandlingStreakStart = 0
+    this.stickhandlingLastActiveTime = 0
+    this.silkyMittsAwarded = false
+    this.touchSimulation = null
+  }
+
   beginPlaying(now: number): void {
     this.syncTime(now)
     this.screen = 'playing'
     this.startTime = now
     this.elapsed = 0
-    this.stickhandlingStreakStart = 0
-    this.stickhandlingLastActiveTime = 0
-    this.silkyMittsAwarded = false
+    this.resetStickhandling()
     this.run.lastSurvivalTick = now
     this.touchBaseline = null
     this.pendingTouches = 0
-    this.touchSimulation = null
   }
 
   setLane(lane: Lane, now: number, control: 'keyboard' | 'ball' = 'keyboard'): void {
@@ -259,16 +251,6 @@ export class GameState {
       this.laneTravelMs = control === 'ball' ? TRACKED_MOVE_MS : GameState.LANE_TRANSITION_MS
       this.transitionEnd = now + GameState.LANE_TRANSITION_MS
     }
-  }
-
-  activateDeke(now: number): boolean {
-    this.syncTime(now)
-    if (!this.isDekeUnlocked) return false
-    if (now < this.dekeCooldownUntil) return false
-    this.dekeActive = true
-    this.dekeInvincibleUntil = now + GameState.DEKE_INVINCIBLE_MS
-    this.dekeCooldownUntil = now + GameState.DEKE_COOLDOWN_MS
-    return true
   }
 
   updatePosition(dt: number): void {
@@ -299,7 +281,7 @@ export class GameState {
 
   updateGameOverAction(lane: Lane | null, confidence: number): GameOverAction | null {
     const nextState = updateGameOverActionState({
-      screen: this.penalty?.phase === 'complete' || this.stickhandle?.phase === 'complete' ? 'game_over' : this.screen,
+      screen: this.rush?.phase === 'complete' || this.penalty?.phase === 'complete' || this.stickhandle?.phase === 'complete' ? 'game_over' : this.screen,
       now: this.now,
       lane,
       confidence,

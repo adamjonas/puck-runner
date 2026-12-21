@@ -1,4 +1,4 @@
-import { PAUSE_RESUME_INPUT_WINDOW_MS } from './runtime-config'
+import { PAUSE_RESUME_INPUT_WINDOW_MS, recentTrackingSample, TRACKING_CONFIDENCE_SOLID } from './runtime-config'
 
 export interface DrillSample { x: number; y: number; confidence: number; sampleTime: number; paused?: boolean }
 const TARGETS = [0.2, 0.5, 0.8, 0.2, 0.8, 0.2, 0.8]
@@ -22,8 +22,8 @@ export class TrackingDrill {
   get availability(): number { return this.elapsedMs ? this.visibleMs / this.elapsedMs : Number(this.started) }
 
   update(now: number, sample: DrillSample): { fresh: boolean; visible: boolean; instruction: string } {
-    const fresh = sample.sampleTime > 0 && now >= sample.sampleTime && now - sample.sampleTime < PAUSE_RESUME_INPUT_WINDOW_MS
-    const visible = !sample.paused && fresh && sample.confidence >= 0.5
+    const fresh = recentTrackingSample(sample.sampleTime, now)
+    const visible = !sample.paused && fresh && sample.confidence >= TRACKING_CONFIDENCE_SOLID
     const interrupted = this.lastUpdate !== null && now - this.lastUpdate > PAUSE_RESUME_INPUT_WINDOW_MS
     // Setup and connection time must not dilute a new player's availability score.
     if (visible) this.started = true

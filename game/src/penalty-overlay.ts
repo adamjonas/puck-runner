@@ -3,12 +3,12 @@ import { celebrate } from './game-over-overlay-parts'
 import { reducedEffects } from './graphics-settings'
 import { show, updateText } from './hud-overlay-parts'
 import { icon } from './icons'
+import { encourage } from './encouragement'
 import { formatProfileLabel } from './overlay-utils'
 import {
   GOALS_TO_WIN, PENALTY_CONFIDENCE, PENALTY_SHOTS, type PenaltySeries,
 } from './penalty-series'
 import type { PlayerProfile } from './profiles'
-import { PAUSE_RESUME_INPUT_WINDOW_MS } from './runtime-config'
 
 const marks = '<i></i>'.repeat(PENALTY_SHOTS)
 const markup = `
@@ -28,12 +28,13 @@ const markup = `
       </div>
     </div>
     <div class="ps-clock"><div><i></i></div><span>Auto shot <b></b></span></div>
+    <div class="cheer ps-cheer" hidden><strong></strong><p class="cheer-line"></p></div>
     <div class="ps-guide">
       <div class="ps-message" role="status"></div>
       <div class="ps-keys">
         <button class="secondary ps-left" aria-label="Cut left" aria-keyshortcuts="ArrowLeft A">${icon('arrow')} Left</button>
         <button class="action ps-shoot" aria-label="Shoot" aria-keyshortcuts="Space ArrowDown">
-          Shoot <kbd>Space</kbd><small class="gesture">Pull ball back</small>
+          Shoot <kbd>Space</kbd>
         </button>
         <button class="secondary ps-right" aria-label="Cut right" aria-keyshortcuts="ArrowRight D">Right ${icon('arrow')}</button>
       </div>
@@ -66,9 +67,10 @@ function describePlay(s: PenaltySeries, ball: boolean, fresh: boolean): string {
   if (ball && !fresh) return 'Bring the ball into view'
   if (s.phase === 'ready') {
     if (ball && !s.centered) return 'Center the ball to get ready'
-    return ball ? 'Move to one side, cut back, then pull the ball toward your feet to shoot' : 'Pick a side, cut back, then shoot'
+    return ball ? 'Move to one side, wait for the goalie to lean, then cut back to shoot' : 'Pick a side, cut back, then shoot'
   }
-  if (s.open) return ball ? 'Open! Pull the ball back to shoot' : 'Open! Shoot now'
+  // With a ball the puck is already on its way across and releases itself.
+  if (s.open) return ball ? 'Open!' : 'Open! Shoot now'
   if (s.committed && s.committed === s.aim) return s.aim < 0 ? 'Cut right!' : 'Cut left!'
   return 'Wait for the goalie to lean'
 }
@@ -79,6 +81,7 @@ export class PenaltyOverlay {
   private state?: GameState
   private series?: PenaltySeries
   private lastMarks = ''
+  private hasCheer = false
 
   constructor(parent: HTMLElement, replay?: () => void, menu?: () => void) {
     this.root.className = 'penalty'
@@ -127,6 +130,10 @@ export class PenaltyOverlay {
       this.state = state
       this.lastMarks = ''
       updateText(this.el('.ps-name'), profile ? formatProfileLabel(profile) : 'Guest')
+      const cheer = encourage(profile, 'penalty')
+      this.hasCheer = !!cheer
+      updateText(this.el('.ps-cheer strong'), profile ? 'Get ready, ' + formatProfileLabel(profile) : '')
+      updateText(this.el('.ps-cheer .cheer-line'), cheer)
       this.el('.ps-final').hidden = true
       this.el('.confetti').replaceChildren()
     }
@@ -153,9 +160,10 @@ export class PenaltyOverlay {
     const playing = s.phase === 'approach'
     const active = playing || s.phase === 'ready'
     const ball = s.controls === 'ball' || (!s.controls && state.trackerConnected)
-    const fresh = state.confidence >= PENALTY_CONFIDENCE
-      && state.now - state.lastInputTime <= PAUSE_RESUME_INPUT_WINDOW_MS
+    const fresh = state.trackingFresh(PENALTY_CONFIDENCE)
     show(this.el('.ps-guide'), active)
+    // Encouragement is for the wait before the first shot. It sits where the shot clock will be.
+    show(this.el('.ps-cheer'), this.hasCheer && s.phase === 'ready' && !s.results.length)
     show(this.el('.ps-clock'), playing)
     show(this.el('.ps-verdict'), s.phase === 'result')
     if (active) {
@@ -164,8 +172,10 @@ export class PenaltyOverlay {
       this.root.classList.toggle('with-ball', ball)
       this.el('.ps-left').classList.toggle('picked', s.aim < 0)
       this.el('.ps-right').classList.toggle('picked', s.aim > 0)
+      // A ball has no shot gesture, so its player sees the two sides only.
       const shoot = this.el('.ps-shoot') as HTMLButtonElement
-      shoot.disabled = !playing || (ball && !fresh)
+      show(shoot, !ball)
+      shoot.disabled = !playing
       updateText(this.el('.ps-message'), describePlay(s, ball, fresh))
       if (playing) {
         updateText(this.el('.ps-clock b'), (Math.ceil(s.remainingMs / 100) / 10).toFixed(1) + 's')

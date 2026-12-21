@@ -24,7 +24,10 @@ struct TrackingMessage: Encodable {
         let cooldown: Bool
         let frequency: Double
         let amplitude: Double
+        /// Running totals for this app launch. They never go down, so a dropped or
+        /// replaced message loses nothing: the next one carries the same counts.
         let touches: Int
+        let zoneCrossings: Int
     }
 
     struct DebugTiming: Encodable {

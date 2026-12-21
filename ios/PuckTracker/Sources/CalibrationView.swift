@@ -119,7 +119,7 @@ struct CalibrationView: View {
                 Text(currentStep.instruction)
                     .foregroundStyle(.white.opacity(0.84))
                     .fixedSize(horizontal: false, vertical: true)
-                if ballDetector.confidence >= 0.5 {
+                if ballDetector.confidence >= SharedTrackerConfig.Confidence.solid {
                     Text("Ball detected  (\(String(format: "%.3f", ballDetector.smoothedPosition.x)), \(String(format: "%.3f", ballDetector.smoothedPosition.y)))")
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(TrackerPalette.ice)
@@ -147,7 +147,7 @@ struct CalibrationView: View {
                     .frame(maxWidth: .infinity, minHeight: 46)
                     .background {
                         ZStack(alignment: .leading) {
-                            (ballDetector.confidence < 0.5 || isCapturing ? Color.white.opacity(0.13) : TrackerPalette.fire)
+                            (ballDetector.confidence < SharedTrackerConfig.Confidence.solid || isCapturing ? Color.white.opacity(0.13) : TrackerPalette.fire)
                             if isCapturing {
                                 GeometryReader { geo in
                                     TrackerPalette.ice.opacity(0.42)
@@ -159,7 +159,7 @@ struct CalibrationView: View {
                     .foregroundStyle(.white)
                     .clipShape(RoundedRectangle(cornerRadius: 10))
                 }
-                .disabled(isCapturing || ballDetector.confidence < 0.5)
+                .disabled(isCapturing || ballDetector.confidence < SharedTrackerConfig.Confidence.solid)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -188,7 +188,7 @@ struct CalibrationView: View {
                               y: height * (1 - currentStep.guidePoint.y))
                     .animation(reduceMotion ? nil : .easeInOut(duration: 0.32), value: currentStep)
 
-                if ballDetector.confidence >= 0.5 {
+                if ballDetector.confidence >= SharedTrackerConfig.Confidence.solid {
                     Circle().fill(TrackerPalette.ice)
                         .frame(width: 13, height: 13)
                         .overlay(Circle().stroke(.white, lineWidth: 2))
@@ -269,7 +269,7 @@ struct CalibrationView: View {
             }
             guard ballDetector.frameId != lastFrameId else { return }
             lastFrameId = ballDetector.frameId
-            guard ballDetector.confidence >= 0.5 else {
+            guard ballDetector.confidence >= SharedTrackerConfig.Confidence.solid else {
                 capturedSamples.removeAll()
                 return
             }
@@ -340,31 +340,24 @@ struct CalibrationView: View {
 
         let deadZoneWidth: CGFloat = 0.03  // ~3% dead zone
 
-        positionClassifier.leftBoundary = leftCenter
-        positionClassifier.deadZoneLeftBoundary = leftCenter + deadZoneWidth
-        positionClassifier.deadZoneRightBoundary = rightCenter - deadZoneWidth
-        positionClassifier.rightBoundary = rightCenter
+        var calibration = positionClassifier.calibration
+        calibration.leftBoundary = leftCenter
+        calibration.deadZoneLeftBoundary = leftCenter + deadZoneWidth
+        calibration.deadZoneRightBoundary = rightCenter - deadZoneWidth
+        calibration.rightBoundary = rightCenter
 
         // Deke threshold from pull-back position
         // Leave a little travel beyond entry so repeating the captured gesture
         // reliably crosses the threshold, even at the very edge of the floor.
         let pullDistance = (centerY ?? 0.5) - py
-        positionClassifier.dekeEnterThreshold = py + 0.2 * pullDistance
-        positionClassifier.dekeExitThreshold = py + 0.5 * pullDistance
+        calibration.dekeEnterThreshold = py + 0.2 * pullDistance
+        calibration.dekeExitThreshold = py + 0.5 * pullDistance
+        // All six at once: the classifier is reading them on another thread.
+        positionClassifier.calibration = calibration
 
         // A marked surface is session-only because the camera may move between launches.
         guard ballDetector.surface == nil else { return }
 
-        // Persist calibration
-        let defaults = UserDefaults.standard
-        defaults.set(Double(positionClassifier.leftBoundary), forKey: "cal_leftBoundary")
-        defaults.set(Double(positionClassifier.deadZoneLeftBoundary), forKey: "cal_deadZoneLeft")
-        defaults.set(Double(positionClassifier.deadZoneRightBoundary), forKey: "cal_deadZoneRight")
-        defaults.set(Double(positionClassifier.rightBoundary), forKey: "cal_rightBoundary")
-        defaults.set(Double(positionClassifier.dekeEnterThreshold), forKey: "cal_dekeEnter")
-        defaults.set(Double(positionClassifier.dekeExitThreshold), forKey: "cal_dekeExit")
-        defaults.set(true, forKey: "cal_playerView")
-
-        print("[Calibration] Applied — left: \(positionClassifier.leftBoundary), right: \(positionClassifier.rightBoundary), deke: \(positionClassifier.dekeEnterThreshold)")
+        CalibrationStore().save(calibration)
     }
 }

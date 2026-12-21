@@ -17,8 +17,7 @@ vi.mock('./announcer', async () => {
 
 interface StubInput {
   inputRate: number
-  processBufferedInput: ReturnType<typeof vi.fn>
-  updateInterpolatedPosition: ReturnType<typeof vi.fn>
+  expireStaleInput: ReturnType<typeof vi.fn>
   updateInputRate: ReturnType<typeof vi.fn>
 }
 
@@ -34,8 +33,7 @@ describe('GameRuntime', () => {
     state = new GameState()
     input = {
       inputRate: 24,
-      processBufferedInput: vi.fn(),
-      updateInterpolatedPosition: vi.fn(),
+      expireStaleInput: vi.fn(),
       updateInputRate: vi.fn(),
     }
     announcer = { announce: vi.fn(), update: vi.fn() }
@@ -136,7 +134,7 @@ describe('GameRuntime', () => {
     state.startTime = 1000
     state.lastInputTime = 1000
     state.confidence = 0
-    state.dekeCooldownUntil = 3000
+    state.comboTextUntil = 3000
     state.run.lastSurvivalTick = 1000
     runtime.update(2101, 16)
     expect(state.screen).toBe('paused')
@@ -148,7 +146,7 @@ describe('GameRuntime', () => {
     }
     expect(state.screen).toBe('tutorial')
     expect(state.startTime).toBe(4499)
-    expect(state.dekeCooldownUntil).toBe(6499)
+    expect(state.comboTextUntil).toBe(6499)
     expect(state.run.lastSurvivalTick).toBe(4499)
     expect(scoring.update).not.toHaveBeenCalled()
   })

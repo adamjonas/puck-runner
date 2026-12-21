@@ -3,6 +3,13 @@ import { MESSAGE_TYPES } from './message-types'
 
 export { MESSAGE_TYPES }
 export const WS_ENDPOINTS = trackerConfig.webSocket
+/**
+ * How sure the detector must be of the ball, from 0 to 1.
+ * - `classify` is the visibility floor for the camera preview.
+ * - `control` is the minimum for steering, dekes and counts on both devices.
+ * - `solid`: both. From here up tracking is called good and a held choice is accepted.
+ */
+export const CONFIDENCE = trackerConfig.confidence
 
 export interface TrackingDebugTiming {
   frameId: number
@@ -17,6 +24,7 @@ export interface TrackingInput {
   ts: number
   raw: { x: number; y: number }
   lane: Lane
+  /** The ball is pulled back toward the player. The phone still sends it; no game mode uses it. */
   deke: boolean
   confidence: number
   /** A paused phone still reports its camera sample, with game confidence set to zero. */
@@ -31,6 +39,8 @@ export interface TrackingInput {
     amplitude: number
     /** Monotonic in-lane reversal count for this phone process. */
     touches?: number
+    /** Monotonic count of left-to-right and right-to-left zone crossings for this phone process. */
+    zoneCrossings?: number
   }
   debugTiming?: TrackingDebugTiming
 }
@@ -52,6 +62,7 @@ export type Lane = 'left' | 'center' | 'right'
 
 export type TrackerStatusMessage =
   | { type: typeof MESSAGE_TYPES.trackerConnected }
+  | { type: typeof MESSAGE_TYPES.trackerChanged }
   | { type: typeof MESSAGE_TYPES.trackerDisconnected }
 
 export type ServerMessage =

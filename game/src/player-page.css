@@ -1,0 +1,117 @@
+/* A skater's own page: their jersey on the left, their numbers on the right. */
+.player-page {
+  --stage: #061b35; --team: var(--cyan); --trim: var(--gold); --stripe: #fff;
+  position: fixed; inset: 0; width: 100vw; height: 100dvh; max-width: none; max-height: none;
+  border: 0; padding: 0; color: #fff; background: var(--ink); overflow: hidden;
+  font-size: clamp(15px, 1.32vw, 30px); pointer-events: auto;
+}
+.player-page[open] { display: grid; grid-template-columns: minmax(0, .82fr) minmax(0, 1fr); }
+.player-page[data-theme=lightning] { --stage: #0b0d0c; --team: #19a84e; --trim: #f5c41c; }
+.player-page[data-theme=zamboni] { --stage: #062a4f; --team: var(--cyan); --trim: var(--fire); }
+.pp-close { position: absolute; z-index: 3; top: 1.1em; left: 1.1em; }
+.pp-sound { position: absolute; z-index: 3; top: 1.1em; right: 1.1em; }
+
+.pp-stage { position: relative; overflow: hidden; background: var(--stage); isolation: isolate; }
+/* The jersey's hem: green, white, green. */
+.pp-stage::after {
+  content: ''; position: absolute; z-index: -1; left: 0; right: 0; bottom: 17%; height: 5.4em;
+  background: linear-gradient(var(--team) 0 22%, var(--stage) 22% 31%, var(--stripe) 31% 69%, var(--stage) 69% 78%, var(--team) 78%);
+}
+.pp-backdrop {
+  position: absolute; z-index: -2; left: -.04em; top: .02em; white-space: nowrap;
+  font: italic 800 min(40vh, 19vw)/.8 var(--display); text-transform: uppercase; letter-spacing: -.02em;
+  color: transparent; -webkit-text-stroke: 2px color-mix(in srgb, var(--team) 60%, transparent);
+  transform: rotate(-5deg); transform-origin: left top;
+}
+.pp-hero {
+  position: absolute; left: 50%; bottom: 2.5%; height: 93%; width: auto; translate: -50% 0;
+  filter: drop-shadow(0 1.2em 1.4em #000a);
+}
+.pp-badge {
+  position: absolute; left: 50%; top: 41%; translate: -50% -50%; width: min(15em, 44vh); aspect-ratio: 1;
+  display: grid; place-items: center; overflow: hidden; border-radius: 50%; background: #124a78;
+  box-shadow: 0 0 0 .32em var(--stage), 0 0 0 .62em var(--trim), 0 1.4em 2.4em #0009;
+}
+.pp-face { width: 100%; height: 100%; object-fit: cover; }
+.pp-initial { font: italic 800 8em/1 var(--display); }
+
+/* Colby car goes side to side. */
+.player-page[data-theme=zamboni] .pp-stage::after {
+  bottom: 9%; height: 4.6em;
+  background: linear-gradient(#e9f7ff, #a8d8f5);
+  box-shadow: inset 0 .28em var(--stripe), inset 0 -.28em #4ea3d3;
+}
+/* Colby's photo ends at the shins, so the cutout stands on the bottom edge. */
+.player-page[data-theme=zamboni] .pp-hero { bottom: 0; height: 95.5%; }
+.pp-lane { position: absolute; left: 4%; right: 4%; bottom: calc(9% + 1.5em); height: 6.1em; }
+.pp-car { position: absolute; bottom: 0; left: 0; width: 12.7em; animation: side-to-side 2.7s ease-in-out infinite alternate; }
+.pp-car svg { display: block; width: 100%; overflow: visible; animation: turn-around 5.4s steps(1) infinite; filter: drop-shadow(0 .3em .3em #0227); }
+.car-body { fill: var(--trim); }
+.car-glass { fill: #d9f1ff; }
+.car-trim { fill: #fff; }
+.car-blade { fill: #7fc4ea; }
+.car-wheel { fill: #06162b; }
+.car-hub { fill: #9bb8d1; }
+.car-number { font: italic 800 20px var(--display); fill: #fff; }
+@keyframes side-to-side { from { left: 0; } to { left: calc(100% - 12.7em); } }
+@keyframes turn-around { 0% { transform: none; } 50% { transform: scaleX(-1); } }
+/* The number would read backwards on the way home. */
+@keyframes hide-reversed { 0% { opacity: 1; } 50% { opacity: 0; } }
+.car-number { animation: hide-reversed 5.4s steps(1) infinite; }
+
+.pp-sheet {
+  display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: 1.05em;
+  min-width: 0; padding: 2.4em 3.4em 2.4em 3em; overflow-y: auto;
+  background: linear-gradient(135deg, #0c2d50, var(--ink) 75%);
+  border-left: .32em solid var(--team);
+}
+.pp-sheet h2 { font: italic 800 5.6em/.84 var(--display); text-transform: uppercase; letter-spacing: -.01em; }
+.pp-sheet h2 small { font-size: .5em; color: var(--trim); letter-spacing: 0; }
+.pp-accolade {
+  position: relative; isolation: isolate; display: inline-flex; align-items: center; gap: .5em;
+  padding: .34em .85em .38em .7em; color: #07140c;
+  font: italic 800 1.95em/1 var(--display); text-transform: uppercase; letter-spacing: .01em;
+}
+.pp-accolade::before { content: ''; position: absolute; inset: 0; z-index: -1; background: var(--trim); transform: skew(-9deg); border-radius: .1em; }
+.player-page[data-theme=zamboni] .pp-accolade { color: #fff; text-shadow: 0 2px 2px #a5261866; }
+.pp-cheer { max-width: 34em; color: var(--frost); font-size: 1.05em; line-height: 1.4; }
+
+.pp-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 2em; width: 100%; max-width: 34em; }
+.pp-stats div { display: flex; align-items: baseline; justify-content: space-between; gap: 1em; padding: .55em 0; border-top: 1px solid #6c95bb50; }
+.pp-stats dt { color: var(--muted); font-size: .88em; white-space: nowrap; }
+.pp-stats dd { font: italic 800 1.55em/1 var(--display); text-align: right; }
+.pp-stats .empty dd { font: 600 .88em/1.25 var(--text); color: var(--frost); }
+/* The high score is the number they came to see. */
+.pp-stats div:first-child { grid-column: 1 / -1; border-top: 0; padding-top: 0; }
+.pp-stats div:first-child dd { font-size: 4.6em; line-height: .86; color: var(--trim); }
+.pp-target { display: flex; align-items: center; gap: .55em; font-size: 1.08em; }
+.pp-target .icon { color: var(--trim); width: 1.3em; height: 1.3em; }
+.pp-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .9em 1.1em; margin-top: .35em; }
+.pp-actions .action { font-size: 1.5em; padding: 0 1em; }
+.pp-actions .secondary { padding: .62em .95em; }
+
+.player-page[open] .pp-hero, .player-page[open] .pp-badge { animation: step-on .5s cubic-bezier(.15,.83,.3,1.08) backwards; }
+.player-page[open] .pp-backdrop { animation: name-in .45s ease-out backwards; }
+@keyframes step-on { from { opacity: 0; translate: -50% 7%; } }
+@keyframes name-in { from { opacity: 0; transform: rotate(-5deg) translateX(-12%); } }
+
+[data-reduced-effects=true] .pp-car { animation: none; left: calc(50% - 6.35em); }
+[data-reduced-effects=true] .pp-car svg, [data-reduced-effects=true] .car-number,
+[data-reduced-effects=true] .pp-hero, [data-reduced-effects=true] .pp-badge, [data-reduced-effects=true] .pp-backdrop { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  .pp-car { animation: none; left: calc(50% - 6.35em); }
+  .pp-car svg, .car-number, .player-page[open] .pp-hero, .player-page[open] .pp-badge, .player-page[open] .pp-backdrop { animation: none; }
+}
+
+@media (max-aspect-ratio: 1/1), (max-width: 720px) {
+  .player-page[open] { grid-template-columns: minmax(0, 1fr); grid-template-rows: 40dvh minmax(0, 1fr); }
+  .pp-sheet { justify-content: flex-start; padding: 1.4em 1.3em 2em; border-left: 0; border-top: .32em solid var(--team); }
+  .pp-sheet h2 { font-size: 3.8em; }
+  .pp-accolade { font-size: 1.45em; }
+  .pp-stats { grid-template-columns: 1fr; }
+  .pp-stats div:first-child dd { font-size: 3.4em; }
+  .pp-badge { top: 33%; width: min(9em, 19dvh); }
+  .pp-car { width: 9em; }
+  .pp-lane { height: 4.4em; }
+  .pp-backdrop { font-size: min(22dvh, 30vw); }
+}

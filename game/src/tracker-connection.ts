@@ -54,6 +54,10 @@ export class TrackerConnection {
           this.handlers.onClockSyncResponse(msg, recvTs)
         } else if (msg?.type === MESSAGE_TYPES.trackerConnected) {
           this.handlers.onTrackerConnected()
+        } else if (msg?.type === MESSAGE_TYPES.trackerChanged) {
+          // Run the same cleanup and handshake as a reconnect, keeping this socket open.
+          this.handlers.onTrackerDisconnected()
+          this.handlers.onTrackerConnected()
         } else if (msg?.type === MESSAGE_TYPES.trackerDisconnected) {
           this.handlers.onTrackerDisconnected()
         }

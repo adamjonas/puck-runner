@@ -1,7 +1,8 @@
 import * as THREE from 'three'
+import { CrowdLights } from './crowd-lights'
 import {
-  chevrons, dasherTexture, floodlightsTexture, glassTexture, gradient,
-  groundPlane, iceTexture, paintTexture, reflectionTexture,
+  dasherTexture, floodlightsTexture, glassTexture, gradient,
+  groundPlane, iceTexture, paintTexture, reflectionTexture, scoreboardTexture,
 } from './rink-art'
 
 interface RinkViewOptions {
@@ -34,6 +35,7 @@ export class RinkView {
     ctx.fillRect(8, 0, 4, 31)
   })
   private readonly highlights: THREE.Mesh
+  private readonly crowdLights: CrowdLights
   private readonly fascia: THREE.Mesh
 
   constructor({ scene, rinkWidth, rinkLength, farZ, nearZ }: RinkViewOptions) {
@@ -158,31 +160,14 @@ export class RinkView {
       panel(length, .35, 6.2, 8.5, led)
     }
 
-    const fascia = paintTexture(768, 256, ctx => {
-      ctx.fillStyle = gradient(ctx, 768, 0, '#0463a4', '#061f3d', '#031129', '#061f3d', '#0463a4')
-      ctx.fillRect(0, 0, 768, 256)
-      ctx.fillStyle = '#4cf5ff'
-      ctx.fillRect(0, 0, 768, 8)
-      ctx.fillRect(0, 248, 768, 8)
-      ctx.save()
-      ctx.translate(384, 128)
-      for (const s of [-1, 1]) {
-        ctx.save()
-        ctx.rotate(s * Math.PI / 2)
-        ctx.fillStyle = '#079ada'
-        for (let i = 0; i < 3; i++) chevrons(ctx, 0, 184 + i * 70, 79)
-        ctx.restore()
-      }
-      ctx.rotate(.15)
-      ctx.fillStyle = '#4af3ff'
-      chevrons(ctx, 0, 0, 92)
-      ctx.restore()
-    })
+    this.crowdLights = new CrowdLights(back, length)
+    scene.add(this.crowdLights.mesh)
+    const fascia = scoreboardTexture()
     this.fascia = wall(16, 5.33, 0, 6, back + .25, 0, new THREE.MeshBasicMaterial({ map: fascia, fog: false }))
     wall(rinkWidth, 1.74, 0, .87, back + .1, 0, side)
   }
 
-  updateScroll(distance: number, time: number, reduced: boolean, stationary = false): void {
+  updateScroll(distance: number, time: number, reduced: boolean, stationary = false, goalMs = -1): void {
     this.fascia.visible = this.lanes.visible = !stationary
     this.ice.offset.y = (distance / this.length) % 1
     this.dashes.offset.y = (32 * this.ice.offset.y) % 1
@@ -190,6 +175,7 @@ export class RinkView {
     this.glass.offset.x = (-distance / 4) % 1
     this.stands.offset.x = reduced ? 0 : (-distance / 180) % 2
     this.ribbon.offset.x = reduced ? 0 : (-distance / 12 + time / 4000) % 1
+    this.crowdLights.update(distance, time, reduced, goalMs)
     this.lights.opacity = reduced ? .48 : .54 + .14 * Math.sin(time / 950)
     this.highlights.visible = !reduced
     this.reflected.offset.y = (distance / 90) % 1

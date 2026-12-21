@@ -8,19 +8,24 @@ interface ProfileStoreOptions {
   isValidProfile: (value: unknown) => value is PlayerProfile
 }
 
+// Key by the actual stored string so edits in another tab are visible immediately.
+let cached: { raw: string; validate: ProfileStoreOptions['isValidProfile']; profiles: PlayerProfile[] } | undefined
+
 export function loadStoredProfiles(options: ProfileStoreOptions): PlayerProfile[] {
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
     if (!raw) return []
 
-    const parsed: unknown = JSON.parse(raw)
-    if (!Array.isArray(parsed)) {
-      console.warn('puck-runner: corrupted profile data — resetting')
-      localStorage.removeItem(STORAGE_KEY)
-      return []
+    if (cached?.raw !== raw || cached.validate !== options.isValidProfile) {
+      const parsed: unknown = JSON.parse(raw)
+      if (!Array.isArray(parsed)) {
+        console.warn('puck-runner: corrupted profile data — resetting')
+        localStorage.removeItem(STORAGE_KEY)
+        return []
+      }
+      cached = { raw, validate: options.isValidProfile, profiles: parsed.filter(options.isValidProfile) }
     }
-
-    return parsed.filter(options.isValidProfile)
+    return cached.profiles.map(profile => ({ ...profile }))
   } catch {
     console.warn('puck-runner: failed to load profiles — resetting')
     try {

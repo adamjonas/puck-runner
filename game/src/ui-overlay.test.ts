@@ -13,6 +13,10 @@ function makeProfile(name: string): PlayerProfile {
 }
 
 describe('resolveSelectedProfile', () => {
+  it('restores the canonical name after a change in case', () => {
+    expect(resolveSelectedProfile('cOrA', [makeProfile('Cora')])).toBe('Cora')
+  })
+
   it('does not auto-select the first saved profile', () => {
     expect(resolveSelectedProfile(null, [makeProfile('Cora')])).toBeNull()
   })

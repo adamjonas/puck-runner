@@ -6,7 +6,7 @@ import type { InputManager } from './input'
 import { checkCollisions, spawnObstacle, updateObstacles } from './obstacles'
 import {
   BALL_LOST_GRACE_MS,
-  PAUSE_RESUME_INPUT_WINDOW_MS,
+  recentTrackingSample,
   TRACKING_CONFIDENCE_MIN,
 } from './runtime-config'
 import type { RunScoringSystem } from './run-scoring-system'
@@ -16,7 +16,7 @@ import type { TutorialSession } from './tutorial-session'
 
 interface GameRuntimeDependencies {
   announcer: Pick<Announcer, 'announce' | 'update'>
-  input: Pick<InputManager, 'processBufferedInput' | 'updateInterpolatedPosition' | 'updateInputRate' | 'inputRate'>
+  input: Pick<InputManager, 'expireStaleInput' | 'updateInputRate' | 'inputRate'>
   scoring: Pick<RunScoringSystem, 'update'>
   tutorial: Pick<TutorialSession, 'update'>
 }
@@ -26,7 +26,7 @@ export class GameRuntime {
   private fpsTimer = 0
   private trackingLostSince: number | null = null
   private pausedAt: number | null = null
-  private resumeScreen: 'playing' | 'tutorial' | 'penalty' | 'stickhandle' = 'playing'
+  private resumeScreen: 'playing' | 'tutorial' | 'penalty' | 'stickhandle' | 'rush' = 'playing'
   private recovery = new TrackingRecovery()
 
   constructor(
@@ -36,14 +36,29 @@ export class GameRuntime {
 
   update(now: number, dt: number): void {
     this.state.syncTime(now)
-    if (!['playing', 'paused', 'tutorial', 'penalty', 'stickhandle'].includes(this.state.screen)) {
+    if (!['playing', 'paused', 'tutorial', 'penalty', 'stickhandle', 'rush'].includes(this.state.screen)) {
       this.trackingLostSince = null
       this.pausedAt = null
       this.recovery.reset()
       this.state.trackingRecoveryText = ''
     }
-    this.deps.input.processBufferedInput(now)
-    this.deps.input.updateInterpolatedPosition(now)
+    this.deps.input.expireStaleInput(now)
+
+    if (this.state.screen === 'rush') {
+      const run = this.state.rush!
+      if (run.phase !== 'complete') {
+        if (run.tracked && (!this.state.trackerConnected || !this.state.trackingFresh())) {
+          if (!recentTrackingSample(this.state.lastInputTime, now)) run.loseSignal()
+          this.trackingLostSince ??= now
+          if (now - this.trackingLostSince >= BALL_LOST_GRACE_MS) this.pause(now, 'rush')
+        } else {
+          this.trackingLostSince = null
+          run.update(dt)
+        }
+      }
+      this.finalizeFrame(now)
+      return
+    }
 
     if (this.state.screen === 'stickhandle') {
       this.updateStickhandle(now, dt)
@@ -115,16 +130,16 @@ export class GameRuntime {
     updateObstacles(this.state, dt)
     spawnCoins(this.state, now)
     updateCoins(this.state, dt)
-    this.deps.scoring.update(now, checkCollisions(this.state, now))
+    this.deps.scoring.update(now, checkCollisions(this.state))
   }
 
   private updateStickhandle(now: number, dt: number): void {
     const run = this.state.stickhandle!
     if (run.phase === 'complete') return
-    const fresh = this.state.trackerConnected && !this.state.trackingPause && this.state.lastInputTime > 0 &&
-      this.state.confidence >= TRACKING_CONFIDENCE_MIN && now - this.state.lastInputTime <= PAUSE_RESUME_INPUT_WINDOW_MS
+    const fresh = this.state.trackerConnected && this.state.trackingFresh()
     if (!fresh) {
-      run.loseSignal()
+      // The clock stops at once. The side survives a frame or two behind the stick.
+      if (!run.holding(now)) run.loseSignal()
       this.trackingLostSince ??= now
       if (now - this.trackingLostSince >= BALL_LOST_GRACE_MS) this.pause(now, 'stickhandle')
       return
@@ -135,8 +150,7 @@ export class GameRuntime {
 
   private updatePenalty(now: number, dt: number): void {
     const series = this.state.penalty!
-    const fresh = this.state.confidence >= PENALTY_CONFIDENCE
-      && now - this.state.lastInputTime <= PAUSE_RESUME_INPUT_WINDOW_MS
+    const fresh = this.state.trackingFresh(PENALTY_CONFIDENCE)
     if (!fresh) series.loseSignal()
     if (!fresh && series.controls === 'ball' && series.phase === 'approach') {
       // Freeze immediately so an unseen ball can never trigger the timed shot.
@@ -154,16 +168,15 @@ export class GameRuntime {
       this.trackingLostSince = null
       return false
     }
-    const stale = now - this.state.lastInputTime > PAUSE_RESUME_INPUT_WINDOW_MS
-    if (!stale && this.state.confidence >= minimum) {
+    if (this.state.trackingFresh(minimum)) {
       this.trackingLostSince = null
       return false
     }
-    this.trackingLostSince ??= stale ? this.state.lastInputTime : now
+    this.trackingLostSince ??= recentTrackingSample(this.state.lastInputTime, now) ? now : this.state.lastInputTime
     return now - this.trackingLostSince >= BALL_LOST_GRACE_MS
   }
 
-  private pause(now: number, resumeScreen: 'playing' | 'tutorial' | 'penalty' | 'stickhandle'): void {
+  private pause(now: number, resumeScreen: 'playing' | 'tutorial' | 'penalty' | 'stickhandle' | 'rush'): void {
     this.state.screen = 'paused'
     this.pausedAt = now
     this.resumeScreen = resumeScreen
@@ -173,24 +186,21 @@ export class GameRuntime {
 
   private updatePaused(now: number): void {
     const result = this.recovery.update(now, this.state.lastInputTime, this.state.confidence)
-    this.state.trackingRecoveryText = this.state.trackingPause && now - this.state.lastInputTime < PAUSE_RESUME_INPUT_WINDOW_MS
+    this.state.trackingRecoveryText = this.state.trackingPause && recentTrackingSample(this.state.lastInputTime, now)
       ? pauseGuidance[this.state.trackingPause] : result.text
     if (!result.ready) return
     const duration = this.pausedAt === null ? 0 : now - this.pausedAt
     this.state.startTime += duration
-    // Preserve remaining gameplay timers; paused time never earns points or consumes a deke.
-    for (const key of ['transitionEnd', 'dekeInvincibleUntil', 'dekeCooldownUntil', 'comboTextUntil'] as const) {
+    // Preserve remaining gameplay timers; paused time never earns points.
+    for (const key of ['transitionEnd', 'comboTextUntil'] as const) {
       if (this.state[key] > 0) this.state[key] += duration
     }
     for (const key of ['lastSurvivalTick', 'lastObstacleSpawnTime', 'lastCoinSpawnTime'] as const) {
       if (this.state.run[key] > 0) this.state.run[key] += duration
     }
-    this.state.stickhandlingActive = false
-    this.state.stickhandlingStreakStart = 0
-    this.state.stickhandlingLastActiveTime = 0
+    this.state.resetStickhandling()
     this.state.touchBaseline = null
     this.state.pendingTouches = 0
-    this.state.touchSimulation = null
     this.state.screen = this.resumeScreen
     this.pausedAt = null
     this.trackingLostSince = null

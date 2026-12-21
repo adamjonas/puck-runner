@@ -31,8 +31,8 @@ describe('formatGameDuration', () => {
 
 describe('buildGameOverMessage', () => {
   it('returns high score message with duration', () => {
-    const msg = buildGameOverMessage('CORA #12', 45000, true)
-    expect(msg).toContain('CORA #12')
+    const msg = buildGameOverMessage('CORA #15', 45000, true)
+    expect(msg).toContain('CORA #15')
     expect(msg).toContain('personal best')
     expect(msg).toContain('45s')
   })

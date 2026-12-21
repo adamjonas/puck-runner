@@ -13,7 +13,6 @@ import { GameState } from './game-state'
 // ---------------------------------------------------------------------------
 
 export type GameEvent =
-  | { type: 'deke_success'; time: number }
   | { type: 'coin_collected'; time: number; lane: Lane }
   | { type: 'obstacle_dodged'; time: number }
 
@@ -27,8 +26,6 @@ interface ComboReward {
 }
 
 const COMBOS = {
-  THE_SNIPE: { name: 'THE SNIPE', points: 50 } as ComboReward,
-  THE_GRETZKY: { name: 'THE GRETZKY', points: 100 } as ComboReward,
   SILKY_MITTS: { name: 'SILKY MITTS', points: 50 } as ComboReward,
   COAST_TO_COAST: { name: 'COAST TO COAST', points: 75 } as ComboReward,
 } as const
@@ -47,12 +44,6 @@ const COMBO_DISPLAY_MS = 2000
  * Returns the combo name string when a combo triggers, or `null` otherwise.
  */
 export class ComboDetector {
-  /** Timestamp of the most recent successful deke. */
-  private lastDekeTime = 0
-
-  /** Whether stickhandling was active at the time of the last deke. */
-  private stickhandlingAtDeke = false
-
   /**
    * Ring buffer tracking the last coin-collection events for
    * COAST TO COAST detection: stores { lane, time } tuples.
@@ -67,8 +58,6 @@ export class ComboDetector {
 
   /** Reset detector state (call when a new game starts). */
   reset(): void {
-    this.lastDekeTime = 0
-    this.stickhandlingAtDeke = false
     this.laneCoinHistory = []
     this.silkyMittsAwarded = false
   }
@@ -83,32 +72,9 @@ export class ComboDetector {
     const now = event.time
 
     switch (event.type) {
-      case 'deke_success': {
-        this.lastDekeTime = now
-        this.stickhandlingAtDeke = state.stickhandlingActive
-        return null
-      }
-
       case 'coin_collected': {
         // Record for COAST TO COAST
         this.pushLaneCoin(event.lane, now)
-
-        // --- THE GRETZKY: deke + stickhandling + coin within 1.5 s ---
-        if (
-          this.lastDekeTime > 0 &&
-          now - this.lastDekeTime <= 1500 &&
-          this.stickhandlingAtDeke
-        ) {
-          // Consume the deke so it can't double-trigger
-          this.lastDekeTime = 0
-          return this.award(state, COMBOS.THE_GRETZKY, now)
-        }
-
-        // --- THE SNIPE: deke + coin within 1 s (no stickhandling required) ---
-        if (this.lastDekeTime > 0 && now - this.lastDekeTime <= 1000) {
-          this.lastDekeTime = 0
-          return this.award(state, COMBOS.THE_SNIPE, now)
-        }
 
         // --- COAST TO COAST: coins in all 3 lanes within 3 s ---
         if (this.checkCoastToCoast(now)) {

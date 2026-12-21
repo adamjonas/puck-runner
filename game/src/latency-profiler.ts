@@ -8,6 +8,16 @@ import type {
 
 const HISTORY_LIMIT = 30
 const EXPORT_LIMIT = 10_000
+// Two clocks drift apart by a few milliseconds a minute. Estimate the offset
+// from recent replies only, so an hour-old best case cannot misdate live frames.
+const CLOCK_SYNC_WINDOW_MS = 45_000
+const MAX_SYNC_RTT_MS = 100
+
+interface ClockSyncSample {
+  at: number
+  rtt: number
+  offset: number
+}
 
 interface PendingLatencySample {
   frameId: number
@@ -33,7 +43,7 @@ export interface LatencySnapshot {
 }
 
 interface LatencyRecord extends LatencyMetrics {
-  recordedAtIso: string
+  recordedAt: number
   captureTsBrowser: number
   detectDoneTsBrowser: number
   sendTsBrowser: number
@@ -44,16 +54,26 @@ interface LatencyRecord extends LatencyMetrics {
   clockSyncRttMs: number
 }
 
+/**
+ * Splits camera-to-display delay into stages. The last stage ends when the frame's
+ * draw calls are submitted (`recordRenderedFrame`). The TV's own processing and
+ * scanout come after that and are not measured: a TV outside Game Mode typically
+ * adds another 30-100 ms.
+ */
 export class LatencyProfiler {
-  private readonly pending = new Map<number, PendingLatencySample>()
+  // Controls consume every packet, but only the latest point reaches the display.
+  private pending: PendingLatencySample | undefined
   private readonly history: LatencyMetrics[] = []
   private readonly records: LatencyRecord[] = []
+  private nextRecord = 0
+  private readonly clockSyncs: ClockSyncSample[] = []
   private phoneToBrowserOffsetMs: number | null = null
   private bestClockSyncRttMs: number | null = null
 
   resetConnection(): void {
-    this.pending.clear()
+    this.pending = undefined
     this.history.length = 0
+    this.clockSyncs.length = 0
     this.phoneToBrowserOffsetMs = null
     this.bestClockSyncRttMs = null
   }
@@ -70,78 +90,70 @@ export class LatencyProfiler {
     if (!Number.isFinite(rtt) || rtt <= 0) return
 
     const midpoint = (message.t1 + recvTs) / 2
-    const offset = midpoint - message.t2
+    this.clockSyncs.push({ at: recvTs, rtt, offset: midpoint - message.t2 })
+    this.refreshClock(recvTs)
+  }
 
-    if (this.bestClockSyncRttMs === null || rtt < this.bestClockSyncRttMs) {
-      // A slow initial handshake can invalidate the early delay estimate.
-      if (this.phoneToBrowserOffsetMs !== null && Math.abs(this.phoneToBrowserOffsetMs - offset) > 10) {
-        this.history.length = 0
-      }
-      this.bestClockSyncRttMs = rtt
-      this.phoneToBrowserOffsetMs = offset
+  private refreshClock(now: number): void {
+    while (this.clockSyncs.length && this.clockSyncs[0].at < now - CLOCK_SYNC_WINDOW_MS) this.clockSyncs.shift()
+    if (this.clockSyncs.length === 0) {
+      this.resetConnection()
+      return
     }
+
+    // The quickest round trip bounds the error best. Prefer the newer of equals.
+    const best = this.clockSyncs.reduce((a, b) => (b.rtt <= a.rtt ? b : a))
+    if (best.rtt > MAX_SYNC_RTT_MS) {
+      this.resetConnection()
+      return
+    }
+    // A slow first handshake, or a long drift, invalidates the stage averages.
+    if (this.phoneToBrowserOffsetMs !== null && Math.abs(this.phoneToBrowserOffsetMs - best.offset) > 10) {
+      this.history.length = 0
+    }
+    this.bestClockSyncRttMs = best.rtt
+    this.phoneToBrowserOffsetMs = best.offset
   }
 
   transitTime(input: TrackingInput, recvTs: number): number {
-    if (!input.debugTiming || this.phoneToBrowserOffsetMs === null || (this.bestClockSyncRttMs ?? Infinity) > 100) return 0
+    if (this.clockSyncs.length && this.clockSyncs[0].at < recvTs - CLOCK_SYNC_WINDOW_MS) this.refreshClock(recvTs)
+    if (!input.debugTiming || this.phoneToBrowserOffsetMs === null) return 0
     return Math.max(0, recvTs - (input.debugTiming.sendTs + this.phoneToBrowserOffsetMs))
+  }
+
+  /** The camera and socket use the same clock, even before the first sync reply. */
+  captureAge(input: TrackingInput, recvTs: number): number {
+    const timing = input.debugTiming
+    const onPhone = timing ? timing.sendTs - timing.captureTs : 0
+    return onPhone + this.transitTime(input, recvTs)
   }
 
   recordReceived(input: TrackingInput, recvTs: number): void {
     const timing = input.debugTiming
     if (!timing) return
 
-    this.pending.set(timing.frameId, {
-      frameId: timing.frameId,
-      timing,
-      recvTs,
-    })
-    this.prunePending(timing.frameId)
+    this.pending = { frameId: timing.frameId, timing, recvTs }
   }
 
   recordApplied(input: TrackingInput, applyTs: number): void {
     const timing = input.debugTiming
-    if (!timing) return
-
-    const pending = this.pending.get(timing.frameId)
-    if (pending) {
-      pending.applyTs = applyTs
+    if (!timing) {
+      this.pending = undefined
       return
     }
-
-    this.pending.set(timing.frameId, {
-      frameId: timing.frameId,
-      timing,
-      recvTs: applyTs,
-      applyTs,
-    })
-    this.prunePending(timing.frameId)
+    const recvTs = this.pending?.frameId === timing.frameId ? this.pending.recvTs : applyTs
+    this.pending = { frameId: timing.frameId, timing, recvTs, applyTs }
   }
 
   finalizeRenderedSamples(renderTs: number): LatencySnapshot | null {
-    let latest: LatencyMetrics | null = null
-
-    for (const [frameId, pending] of this.pending) {
-      if (pending.applyTs === undefined) continue
-
-      const metrics = this.buildMetrics(pending, renderTs)
-      this.pending.delete(frameId)
-      if (!metrics) continue
-
-      this.history.push(metrics)
-      if (this.history.length > HISTORY_LIMIT) {
-        this.history.shift()
-      }
-      this.records.push(metrics)
-      if (this.records.length > EXPORT_LIMIT) {
-        this.records.shift()
-      }
-      latest = metrics
-    }
-
-    if (!latest || this.history.length === 0) {
-      return null
-    }
+    if (this.pending?.applyTs === undefined) return null
+    const latest = this.buildMetrics(this.pending, renderTs)
+    this.pending = undefined
+    if (!latest) return null
+    this.history.push(latest)
+    if (this.history.length > HISTORY_LIMIT) this.history.shift()
+    this.records[this.nextRecord] = latest
+    this.nextRecord = (this.nextRecord + 1) % EXPORT_LIMIT
 
     const average = this.averageMetrics()
     return {
@@ -190,8 +202,9 @@ export class LatencyProfiler {
       'clockSyncRttMs',
     ]
 
-    const rows = this.records.map((record) => [
-      record.recordedAtIso,
+    const ordered = this.records.slice(this.nextRecord).concat(this.records.slice(0, this.nextRecord))
+    const rows = ordered.map((record) => [
+      new Date(record.recordedAt).toISOString(),
       record.frameId,
       record.totalMs.toFixed(3),
       record.cameraToDetectMs.toFixed(3),
@@ -242,7 +255,7 @@ export class LatencyProfiler {
     const clockSyncRttMs = this.bestClockSyncRttMs ?? 0
 
     return {
-      recordedAtIso: new Date().toISOString(),
+      recordedAt: Date.now(),
       frameId: pending.frameId,
       totalMs: renderTs - captureTs,
       cameraToDetectMs: detectDoneTs - captureTs,
@@ -306,13 +319,5 @@ export class LatencyProfiler {
       `A>R ${Math.round(metrics.applyToRenderMs)}`,
       `RTT ${Math.round(rtt)}ms`,
     ].join(' | ')
-  }
-
-  private prunePending(currentFrameId: number): void {
-    for (const [frameId] of this.pending) {
-      if (frameId < currentFrameId - HISTORY_LIMIT) {
-        this.pending.delete(frameId)
-      }
-    }
   }
 }

@@ -1,11 +1,9 @@
 /**
- * Hockey play-by-play announcer system with voice synthesis.
- *
- * Uses Web Speech API for spoken callouts and manages on-screen text
- * with a priority queue so announcements don't overlap.
+ * Short on-screen callouts during a run, each with an optional sound effect.
+ * A priority queue keeps them from overlapping. Nothing is spoken.
  */
 
-import { isAudioMuted, playSound, type SoundName } from './audio'
+import { playSound, type SoundName } from './audio'
 
 // ---------------------------------------------------------------------------
 // Types
@@ -15,7 +13,6 @@ interface QueuedAnnouncement {
   text: string
   sound: SoundName | null
   priority: number // 1 (lowest) – 5 (highest)
-  voice: boolean // whether to speak it
 }
 
 // ---------------------------------------------------------------------------
@@ -24,53 +21,6 @@ interface QueuedAnnouncement {
 
 const MIN_GAP_MS = 1500
 const DISPLAY_DURATION_MS = 2000
-
-// ---------------------------------------------------------------------------
-// Voice synthesis
-// ---------------------------------------------------------------------------
-
-let voiceReady = false
-let selectedVoice: SpeechSynthesisVoice | null = null
-
-function initVoice(): void {
-  if (voiceReady) return
-  if (!('speechSynthesis' in window)) return
-
-  const pickVoice = () => {
-    const voices = speechSynthesis.getVoices()
-    // Prefer an English voice with "Daniel", "Alex", "Samantha", or any en- voice
-    selectedVoice =
-      voices.find(v => v.name.includes('Daniel') && v.lang.startsWith('en')) ||
-      voices.find(v => v.name.includes('Alex') && v.lang.startsWith('en')) ||
-      voices.find(v => v.name.includes('Samantha') && v.lang.startsWith('en')) ||
-      voices.find(v => v.lang.startsWith('en')) ||
-      voices[0] || null
-    voiceReady = true
-  }
-
-  if (speechSynthesis.getVoices().length > 0) {
-    pickVoice()
-  } else {
-    speechSynthesis.addEventListener('voiceschanged', pickVoice, { once: true })
-  }
-}
-
-function speak(text: string): void {
-  if (isAudioMuted() || !voiceReady || !selectedVoice) return
-  // Strip emoji for cleaner speech
-  const clean = text.replace(/[\u{1F000}-\u{1FFFF}]|[\u{2600}-\u{27BF}]|[\u{FE00}-\u{FEFF}]|[\u{1F900}-\u{1F9FF}]|[⚡⏩🎯]/gu, '').trim()
-  if (!clean) return
-
-  // Cancel any current speech to avoid queue backup
-  speechSynthesis.cancel()
-
-  const utter = new SpeechSynthesisUtterance(clean)
-  utter.voice = selectedVoice
-  utter.rate = 1.3 // slightly fast for excitement
-  utter.pitch = 1.1
-  utter.volume = 0.8
-  speechSynthesis.speak(utter)
-}
 
 // ---------------------------------------------------------------------------
 // Announcer
@@ -82,12 +32,8 @@ export class Announcer {
   private currentStartTime = 0
   private nextAllowedTime = 0
 
-  constructor() {
-    initVoice()
-  }
-
-  announce(text: string, sound: SoundName | null, priority = 2, voice = true): void {
-    const entry: QueuedAnnouncement = { text, sound, priority, voice }
+  announce(text: string, sound: SoundName | null, priority = 2): void {
+    const entry: QueuedAnnouncement = { text, sound, priority }
 
     // Higher priority interrupts current
     if (this.current && priority > this.current.priority) {
@@ -129,9 +75,6 @@ export class Announcer {
     this.current = null
     this.currentStartTime = 0
     this.nextAllowedTime = 0
-    if ('speechSynthesis' in window) {
-      speechSynthesis.cancel()
-    }
   }
 
   private showAnnouncement(entry: QueuedAnnouncement, now: number): void {
@@ -141,9 +84,6 @@ export class Announcer {
     if (entry.sound) {
       playSound(entry.sound)
     }
-    if (entry.voice) {
-      speak(entry.text)
-    }
   }
 }
 
@@ -151,7 +91,6 @@ export class Announcer {
 // Convenience helpers
 // ---------------------------------------------------------------------------
 
-const DEKE_LINES = ['🏒 Sick deke!', '🔥 Filthy!', '✨ Silky smooth!']
 const HIT_LINES = ['💥 Ouch!', '😵 Big hit!', '🧱 Boards!']
 
 function pick(arr: string[]): string {
@@ -168,10 +107,6 @@ export function announceFirstCoin(a: Announcer): void {
 
 export function announceMultiplier5x(a: Announcer): void {
   a.announce('🔥 ON FIRE! 🔥', 'combo', 3)
-}
-
-export function announceDekeSuccess(a: Announcer): void {
-  a.announce(pick(DEKE_LINES), null, 3)
 }
 
 export function announceCombo(a: Announcer, comboName: string): void {
@@ -196,10 +131,6 @@ export function announceSpeedMilestone(a: Announcer): void {
 
 export function announceLifeLost(a: Announcer): void {
   a.announce('💔 Ooof!', null, 4) // bumped priority so it shows
-}
-
-export function announceDekeUnlocked(a: Announcer): void {
-  a.announce('🎯 Deke unlocked!', 'deke', 4)
 }
 
 // ---------------------------------------------------------------------------

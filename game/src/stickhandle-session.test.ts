@@ -8,6 +8,7 @@ import { playSound } from './audio'
 vi.mock('./renderer', () => ({ Renderer: class { render() {} } }))
 vi.mock('./audio', () => ({
   initAudio: vi.fn(), playSound: vi.fn(), unmuteAudio: vi.fn(), isAudioMuted: () => false,
+  setAudioMuted: vi.fn(), onSoundChange: () => () => {},
 }))
 
 const get = <T extends HTMLElement = HTMLElement>(selector: string) => document.querySelector<T>(selector)!
@@ -87,6 +88,22 @@ describe('Stickhandle session', () => {
     draw()
     expect(session.state.screen).toBe('title')
     expect(get('.current-player').textContent).toContain('Handles 2')
+  })
+
+  it('loads the same saved bests regardless of the case of the selected name', () => {
+    recordPenaltyResult('Cora', 3)
+    connect()
+    session.state.playerName = 'cOra'
+    session['startStickhandle']()
+    const run = session.state.stickhandle!
+    run.update(3000)
+    run.track('left', 3100)
+    run.track('right', 3200)
+    run.update(60_000)
+    session['startStickhandle']()
+    expect(session.state.stickhandle?.previousBest).toBe(1)
+    session['startPenalty']()
+    expect(session.state.penalty?.previousBest).toBe(3)
   })
 
   it('keeps runner, penalty and count records together on the menu', () => {

@@ -4,10 +4,14 @@ import SwiftUI
 struct SettingsView: View {
     @EnvironmentObject var webSocketManager: WebSocketManager
     @EnvironmentObject var ballDetector: BallDetector
+    @EnvironmentObject var positionClassifier: PositionClassifier
+    @EnvironmentObject var cameraManager: CameraManager
     @Environment(\.dismiss) private var dismiss
 
-    @AppStorage("serverHost") private var serverHost: String = "192.168.1.100"
-    @AppStorage("detectionMode") private var detectionModeRaw: String = BallDetector.DetectionMode.brightBall.rawValue
+    @AppStorage(CalibrationStore.hostKey) private var serverHost = CalibrationStore.defaultHost
+    @AppStorage(CalibrationStore.detectionModeKey) private var detectionModeRaw = BallDetector.DetectionMode.brightBall.rawValue
+    @AppStorage(CameraManager.highFrameRateKey) private var highFrameRate = false
+    @AppStorage(CameraManager.holdSceneKey) private var holdScene = true
     @State private var editingHost: String = ""
     @State private var showResetConfirmation = false
 
@@ -32,6 +36,17 @@ struct SettingsView: View {
                         ? "Tracks a dark puck on a light surface by finding the darkest cluster."
                         : "Tracks a yellow-green tennis ball using color detection.")
                 }
+
+                Section {
+                    Toggle("Hold focus and colour while tracking", isOn: $holdScene)
+                    Toggle("120 frames a second", isOn: $highFrameRate)
+                } header: {
+                    Text("Camera")
+                } footer: {
+                    Text("Holding focus and colour stops a stick or skater crossing the picture from changing how the ball looks. 120 frames a second is used only when this iPhone's camera offers it at 720p, and it needs bright light. It can change what the camera sees, so check the playing area and calibration after switching it.")
+                }
+                .onChange(of: holdScene) { _ in cameraManager.applySceneHoldSetting() }
+                .onChange(of: highFrameRate) { _ in cameraManager.applyFrameRateSetting() }
 
                 Section {
                     VStack(alignment: .leading, spacing: 8) {
@@ -143,12 +158,7 @@ struct SettingsView: View {
     }
 
     private func resetCalibration() {
-        let defaults = UserDefaults.standard
-        defaults.removeObject(forKey: "cal_leftBoundary")
-        defaults.removeObject(forKey: "cal_deadZoneLeft")
-        defaults.removeObject(forKey: "cal_deadZoneRight")
-        defaults.removeObject(forKey: "cal_rightBoundary")
-        defaults.removeObject(forKey: "cal_dekeEnter")
-        defaults.removeObject(forKey: "cal_dekeExit")
+        // Resets the running classifier as well as the saved values, so it applies now.
+        positionClassifier.resetCalibration()
     }
 }

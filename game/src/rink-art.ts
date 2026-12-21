@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import wordmark from './wordmark.svg?raw'
 
 /** Static artwork is built once. Moving the UVs costs no per-frame canvas uploads. */
 export function paintTexture(width: number, height: number, paint: (ctx: CanvasRenderingContext2D) => void): THREE.CanvasTexture {
@@ -24,7 +25,7 @@ export function gradient(ctx: CanvasRenderingContext2D, x: number, y: number, ..
   return g
 }
 
-/** Same two forward chevrons are stamped on the ice, puck and arena fascia. */
+/** Same two forward chevrons are stamped on the ice, puck and boards. */
 export function chevrons(ctx: CanvasRenderingContext2D, x: number, y: number, size: number): void {
   ctx.save()
   ctx.translate(x, y)
@@ -97,6 +98,9 @@ export function iceTexture(): THREE.CanvasTexture {
     for (const y of [h * .32, h * .68]) ctx.fillRect(0, y - 6, w, 12)
     ctx.fillStyle = red
     ctx.fillRect(0, h / 2 - 5, w, 10)
+    ctx.fillStyle = '#ffffff8a'
+    for (let x = 0; x < w; x += 18) ctx.fillRect(x, h / 2 - 2, 8, 4)
+    ctx.fillStyle = red
     for (const y of [h * .151, h * .849]) {
       for (const x of [w * .2, w * .8]) {
         ctx.strokeStyle = red
@@ -123,8 +127,21 @@ export function iceTexture(): THREE.CanvasTexture {
     circle(ctx, w/2, h/2, 106)
     ctx.lineWidth = 2
     ctx.stroke()
-    ctx.fillStyle = '#328dc864'
-    chevrons(ctx, w/2, h/2, 65)
+    ctx.save()
+    ctx.translate(w / 2, h / 2)
+    ctx.strokeStyle = '#2c83b34f'
+    ctx.lineWidth = 16
+    circle(ctx, 0, 0, 94)
+    ctx.stroke()
+    ctx.fillStyle = '#ffffffc4'
+    for (let n = 0; n < 36; n++) {
+      ctx.rotate(Math.PI / 18)
+      if (n % 3) ctx.fillRect(-1.5, 91, 3, 6)
+      else star(ctx, 0, 94, 6.5)
+    }
+    ctx.fillStyle = '#297bb358'
+    chevrons(ctx, 0, 0, 55)
+    ctx.restore()
 
     // Cut marks from skates. Draw the two edges of each cut with opposing values.
     for (let i = 0; i < 2700; i++) {
@@ -151,6 +168,53 @@ export function iceTexture(): THREE.CanvasTexture {
   return map
 }
 
+function star(ctx: CanvasRenderingContext2D, x: number, y: number, radius: number): void {
+  ctx.beginPath()
+  for (let n = 0; n < 10; n++) {
+    const r = radius * (n % 2 ? .48 : 1)
+    ctx.lineTo(x + r * Math.sin(n * Math.PI / 5), y - r * Math.cos(n * Math.PI / 5))
+  }
+  ctx.closePath()
+  ctx.fill()
+}
+
+/** Reuse the title's vector lettering in a single line on the arena display. */
+export function scoreboardTexture(): THREE.CanvasTexture {
+  return paintTexture(768, 256, ctx => {
+    ctx.fillStyle = gradient(ctx, 768, 0, '#0350a0', '#061f3d', '#031129', '#061f3d', '#0350a0')
+    ctx.fillRect(0, 0, 768, 256)
+    const logo = new DOMParser().parseFromString(wordmark, 'image/svg+xml')
+    ctx.save()
+    ctx.transform(.728, 0, -.18, 1.1, 55, 64)
+    ctx.lineWidth = 5
+    ctx.lineJoin = 'round'
+    for (const row of ['top', 'bottom']) {
+      ctx.fillStyle = row === 'top' ? '#ffffff' : '#37eeff'
+      ctx.strokeStyle = ctx.fillStyle
+      for (const letter of logo.querySelectorAll('#' + row + ' use')) {
+        const letterPath = logo.querySelector(letter.getAttribute('href')!)!
+        const glyph = new Path2D(letterPath.getAttribute('d')!)
+        ctx.save()
+        ctx.translate(Number(letter.getAttribute('x')), 0)
+        ctx.stroke(glyph)
+        ctx.fill(glyph, 'evenodd')
+        ctx.restore()
+      }
+      ctx.translate(406, 0)
+    }
+    ctx.restore()
+    ctx.fillStyle = '#05132733'
+    for (let y = 0; y < 256; y += 6) ctx.fillRect(0, y, 768, 1)
+    for (const y of [28, 228]) {
+      ctx.fillStyle = '#ff782e'
+      for (const x of [344, 384, 424]) star(ctx, x, y, 15)
+      ctx.fillStyle = '#23dfef'
+      ctx.fillRect(0, y - 3, 310, 6)
+      ctx.fillRect(458, y - 3, 310, 6)
+    }
+  })
+}
+
 export function dasherTexture(): THREE.CanvasTexture {
   const map = paintTexture(1536, 128, ctx => {
     ctx.fillStyle = gradient(ctx, 0, 128, '#4f7daa', '#eefbff', '#accde7')
@@ -161,11 +225,37 @@ export function dasherTexture(): THREE.CanvasTexture {
     ctx.fillRect(0, 110, 1536, 18)
     ctx.fillStyle = '#fff3af'
     ctx.fillRect(0, 110, 1536, 2)
-    ctx.fillStyle = '#194e806e'
-    for (let x = 0; x < 1536; x += 192) ctx.fillRect(x, 13, 2, 97)
+    for (let x = 0; x < 1536; x += 192) {
+      ctx.fillStyle = '#194e806e'
+      ctx.fillRect(x, 13, 2, 97)
+      ctx.fillRect(x + 10, 18, 4, 4)
+      ctx.fillRect(x + 10, 101, 4, 4)
+      ctx.fillStyle = '#ffffff9c'
+      ctx.fillRect(x + 2, 13, 2, 97)
+    }
     for (let x = 0; x < 1536; x += 384) {
       ctx.fillStyle = x === 0 ? '#fa4528' : '#1262ac'
       ctx.fillRect(x, 13, 16, 97)
+      if (x % 768) {
+        ctx.save()
+        ctx.translate(x + 194, 61)
+        for (const sign of [-1, 1]) {
+          for (let n = 0; n < 3; n++) {
+            ctx.fillStyle = n ? '#03477e' : '#fa5615'
+            ctx.fillRect(53 * sign, -22 + n * 18, sign * (102 - n * 24), 12)
+          }
+        }
+        ctx.fillStyle = '#042b5d'
+        circle(ctx, 0, 0, 42)
+        ctx.fill()
+        ctx.fillStyle = '#ff6a26'
+        circle(ctx, 0, 0, 34)
+        ctx.fill()
+        ctx.fillStyle = '#fff'
+        star(ctx, 0, 0, 33)
+        ctx.restore()
+        continue
+      }
       ctx.fillStyle = '#042b5d'
       ctx.beginPath()
       ctx.moveTo(x + 47, 28)
@@ -173,7 +263,7 @@ export function dasherTexture(): THREE.CanvasTexture {
       ctx.lineTo(x + 315, 94)
       ctx.lineTo(x + 19, 94)
       ctx.fill()
-      ctx.fillStyle = x % 768 ? '#ff6624' : '#52eaff'
+      ctx.fillStyle = gradient(ctx, 0, 100, '#0390ca', '#6affff', '#07aff0')
       ctx.save()
       ctx.translate(x + 176, 60)
       ctx.rotate(-Math.PI / 2)

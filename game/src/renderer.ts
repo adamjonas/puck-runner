@@ -10,6 +10,7 @@ import { ParticleEffects } from './particle-effects'
 import { RinkView } from './rink-view'
 import { chaseCamera, SceneMotion } from './scene-motion'
 import { PenaltyRink } from './penalty-rink'
+import { RushRink } from './rush-rink'
 import { StickhandleRink } from './stickhandle-rink'
 
 const RINK_W = 30
@@ -23,6 +24,7 @@ export class Renderer {
   private readonly scene = new THREE.Scene()
   private readonly runner = new THREE.Group()
   private penaltyRink?: PenaltyRink
+  private rushRink?: RushRink
   private stickhandleRink?: StickhandleRink
   private readonly camera = new THREE.PerspectiveCamera(52, 1, .15, 320)
   private readonly motion = new SceneMotion()
@@ -69,12 +71,21 @@ export class Renderer {
     const restart = motion.update(state, dt, reduced)
     if (state.screen === 'title' || state.screen === 'calibrating') return
     const frozen = state.screen === 'paused' || state.screen === 'game_over' ||
-      state.penalty?.phase === 'complete' || state.stickhandle?.phase === 'complete'
+      state.rush?.phase === 'complete' || state.penalty?.phase === 'complete' || state.stickhandle?.phase === 'complete'
     if (frozen && !this.needsRedraw) return
 
-    this.runner.visible = !state.penalty && !state.stickhandle
+    this.runner.visible = !state.penalty && !state.stickhandle && !state.rush
+    if (this.rushRink) this.rushRink.root.visible = !!state.rush
     if (this.penaltyRink) this.penaltyRink.root.visible = !!state.penalty
     if (this.stickhandleRink) this.stickhandleRink.root.visible = !!state.stickhandle
+    if (state.rush) {
+      this.rushRink ??= new RushRink(this.scene)
+      this.rinkView.updateScroll(-2, state.rush.time, reduced, true)
+      this.rushRink.update(state.rush, state.rawX, this.camera, reduced)
+      this.renderer.render(this.scene, this.camera)
+      this.needsRedraw = false
+      return
+    }
     if (state.stickhandle) {
       this.stickhandleRink ??= new StickhandleRink(this.scene)
       this.rinkView.updateScroll(-15, state.stickhandle.time, reduced, true)
@@ -85,7 +96,8 @@ export class Renderer {
     }
     if (state.penalty) {
       this.penaltyRink ??= new PenaltyRink(this.scene)
-      this.rinkView.updateScroll(-8, state.penalty.time, reduced, true)
+      const goalMs = state.penalty.phase === 'result' && state.penalty.shot?.goal ? state.penalty.phaseMs : -1
+      this.rinkView.updateScroll(-8, state.penalty.time, reduced, true, goalMs)
       this.penaltyRink.update(state.penalty, this.camera, reduced)
       this.renderer.render(this.scene, this.camera)
       this.needsRedraw = false
@@ -97,7 +109,7 @@ export class Renderer {
       this.coinViews.reset()
       this.obstacleViews.reset()
     }
-    const lens = chaseCamera(this.camera.aspect, motion.intro, motion.boost)
+    const lens = chaseCamera(this.camera.aspect, motion.intro)
     this.camera.position.set(motion.follow + motion.shake, lens.height, AVATAR_Z + lens.behind)
     this.camera.rotation.x = -lens.pitch
     if (this.camera.fov !== lens.fov) {

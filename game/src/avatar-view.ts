@@ -35,11 +35,20 @@ function puckFace(): THREE.CanvasTexture {
       circle(ctx, 128, 128, r)
       ctx.stroke()
     }
+    const sheen = ctx.createLinearGradient(25, 26, 150, 237)
+    sheen.addColorStop(0, '#e4ffff9a')
+    sheen.addColorStop(.34, '#91dfff17')
+    sheen.addColorStop(.36, '#15162008')
+    sheen.addColorStop(.74, '#12273a00')
+    sheen.addColorStop(1, '#6ebce956')
+    ctx.fillStyle = sheen
+    ctx.fillRect(0, 0, 256, 256)
     ctx.strokeStyle = '#a4cbe3'
     ctx.lineWidth = 4
     for (let i = 0; i < 32; i++) {
       ctx.beginPath()
-      ctx.arc(128, 128, 96, i * Math.PI/16, i * Math.PI/16 + .07)
+      ctx.lineWidth = i % 8 ? 4 : 8
+      ctx.arc(128, 128, 96, i * Math.PI/16, i * Math.PI/16 + (i % 8 ? .07 : .135))
       ctx.stroke()
     }
   })
@@ -58,6 +67,12 @@ function dialTexture(): THREE.CanvasTexture {
     for (let i = 0; i < 4; i++) {
       ctx.beginPath()
       ctx.arc(128, 128, 89, i * Math.PI/2, i * Math.PI/2 + 1.21)
+      ctx.stroke()
+    }
+    ctx.lineWidth = 3
+    for (let i = 0; i < 4; i++) {
+      ctx.beginPath()
+      ctx.arc(128, 128, 96, i * Math.PI / 2, i * Math.PI / 2 + .36)
       ctx.stroke()
     }
     circle(ctx, 128, 128, 75)
@@ -101,34 +116,14 @@ export class AvatarView {
   private readonly body = createPuckBody(this.accent)
   private readonly dial = groundPlane(5.7, 5.7, dialTexture(), .067)
   private readonly trail: PuckTrail
-  private readonly shield = new THREE.Mesh(
-    new THREE.SphereGeometry(2, 36, 18, 0, Math.PI * 2, 0, Math.PI / 2),
-    new THREE.ShaderMaterial({
-      transparent: true, depthWrite: false,
-      vertexShader: `
-        varying float rim;
-        void main() {
-          vec4 pos = modelViewMatrix * vec4(position, 1.);
-          rim = 1. - max(0., dot(normalize(normalMatrix * normal), normalize(-pos.xyz)));
-          gl_Position = projectionMatrix * pos;
-        }`,
-      fragmentShader: `
-        varying float rim;
-        void main() {
-          gl_FragColor = vec4(1., .59, .04, .07 + pow(rim, 3.) * .9);
-          #include <colorspace_fragment>
-        }`,
-    }),
-  )
   private prevX = 0
   private bank = 0
   private lastHit = -Infinity
-  private deking = false
 
   constructor(scene: THREE.Object3D, private readonly rinkWidth: number, private readonly z: number) {
     this.trail = new PuckTrail(scene, z)
     this.root.position.z = z
-    this.root.add(this.body, this.dial, this.shield)
+    this.root.add(this.body, this.dial)
     const shadow = groundPlane(5.5, 4.8, shadowTexture(), .06)
     shadow.position.z = .28
     shadow.renderOrder = 2
@@ -141,7 +136,6 @@ export class AvatarView {
   reset(state: GameState, distance: number): void {
     this.bank = 0
     this.prevX = (state.avatarX - .5) * this.rinkWidth
-    this.deking = false
     this.lastHit = -Infinity
     this.trail.reset(this.prevX, distance)
   }
@@ -149,7 +143,6 @@ export class AvatarView {
   update(state: GameState, dt: number, motion: SceneMotion, effects: ParticleEffects, reduced: boolean): void {
     const x = (state.avatarX - .5) * this.rinkWidth
     const dx = x - this.prevX
-    const deke = state.isDekeInvincible
     const time = reduced ? 0 : motion.time
     const hit = state.now - state.lastHitTime < 230
     this.root.position.x = x
@@ -158,22 +151,17 @@ export class AvatarView {
     this.body.rotation.z = this.bank
     this.body.position.y = .37 + 1.21 * Math.abs(Math.sin(this.bank))
     this.dial.rotation.z = time * .0016
-    this.dial.material.opacity = deke ? 1 : .79 + .13 * Math.sin(time / 331)
-    this.dial.scale.setScalar(deke ? 1.36 : 1)
-    this.accent.color.setHex(deke ? 0xffbd11 : hit ? 0xff451e : state.stickhandlingActive ? 0x52ff90 : 0x21f3ff)
-    this.shield.visible = deke
-    this.shield.scale.setScalar(1 + Math.sin(time / 78) * .045)
+    this.dial.material.opacity = .79 + .13 * Math.sin(time / 331)
+    this.accent.color.setHex(hit ? 0xff451e : state.stickhandlingActive ? 0x52ff90 : 0x21f3ff)
 
     if (!reduced) {
-      this.trail.update(x, motion.distance, motion.boost)
+      this.trail.update(x, motion.distance)
       effects.spray(x, this.z, dx, motion.travel)
       if (state.lastHitTime > this.lastHit) effects.burst('hit', x, 1, this.z)
-      if (deke && !this.deking) effects.burst('deke', x, .8, this.z)
     } else {
       this.trail.reset(x, motion.distance)
     }
     this.prevX = x
-    this.deking = deke
     this.lastHit = state.lastHitTime
   }
 }

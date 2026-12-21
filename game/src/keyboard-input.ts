@@ -6,6 +6,7 @@ interface KeyboardInputOptions {
   onLatencyExportRequested?: () => void
   onStartRequested?: (now: number) => void
   onPenaltyRequested?: () => void
+  onRushRequested?: () => void
   onStickhandleRequested?: () => void
   onMenuRequested?: () => void
 }
@@ -32,7 +33,7 @@ export class KeyboardInput {
         return
       }
 
-      if (['game_over', 'paused', 'tutorial', 'calibrating', 'penalty', 'stickhandle'].includes(this.state.screen)) {
+      if (['game_over', 'paused', 'tutorial', 'calibrating', 'penalty', 'stickhandle', 'rush'].includes(this.state.screen)) {
         if (e.key === 'Escape' || (this.state.screen === 'game_over' && e.key.toLowerCase() === 'm')) {
           e.preventDefault()
           if (this.options.onMenuRequested) {
@@ -43,6 +44,23 @@ export class KeyboardInput {
           this.reset()
           return
         }
+      }
+
+      if (this.state.screen === 'rush' || (this.state.screen === 'title' && e.key.toLowerCase() === 'r')) {
+        if (e.ctrlKey || e.metaKey || e.altKey) return
+        const run = this.state.rush
+        const key = e.key.toLowerCase()
+        if (!['arrowleft', 'arrowright', 'a', 'd', 's', 'r', ' ', 'enter'].includes(key)) return
+        e.preventDefault()
+        if (e.repeat) return
+        if (!run || (run.phase === 'complete' && (key === ' ' || key === 'enter'))) {
+          this.reset()
+          if (this.options.onRushRequested) this.options.onRushRequested()
+          else this.state.startRush()
+        } else if (key === 's') run.handle()
+        else if (key === 'arrowleft' || key === 'a') run.move(run.lane === 'right' ? 'center' : 'left')
+        else if (key === 'arrowright' || key === 'd') run.move(run.lane === 'left' ? 'center' : 'right')
+        return
       }
 
       if (this.state.screen === 'stickhandle' || (this.state.screen === 'title' && e.key.toLowerCase() === 'h')) {
@@ -110,10 +128,6 @@ export class KeyboardInput {
           else if (this.keyboardLane === 'center') this.keyboardLane = 'right'
           this.state.setLane(this.keyboardLane, performance.now())
           break
-        case 'ArrowDown':
-          e.preventDefault()
-          this.state.activateDeke(performance.now())
-          break
         case 's':
         case 'S':
           e.preventDefault()
@@ -129,10 +143,7 @@ export class KeyboardInput {
                 this.state.stickhandlingStreakStart = now
               }
             } else {
-              this.state.stickhandlingFrequency = 0
-              this.state.stickhandlingStreakStart = 0
-              this.state.stickhandlingLastActiveTime = 0
-              this.state.silkyMittsAwarded = false
+              this.state.resetStickhandling()
             }
           }
           break

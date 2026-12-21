@@ -22,7 +22,6 @@ import { activateCoin, activateObstacle } from './world-entities'
 export class TutorialSession {
   private readonly tutorial = new TutorialManager()
   private lastStep: TutorialStep | null = null
-  private practiceMode = false
   private obstacleCount = 0
 
   constructor(
@@ -30,17 +29,15 @@ export class TutorialSession {
     private readonly announcer: Announcer,
   ) {}
 
-  start(isPractice: boolean, now: number): void {
-    this.practiceMode = isPractice
+  start(now: number): void {
     this.state.enterTutorial(now, getTutorialStepSpeed(TutorialStep.LANES))
-    this.tutorial.start(this.state, { practiceMode: isPractice })
+    this.tutorial.start(this.state)
     this.lastStep = TutorialStep.LANES
     this.obstacleCount = 0
     announceTutorialLanes(this.announcer)
   }
 
   reset(): void {
-    this.practiceMode = false
     this.lastStep = null
     this.obstacleCount = 0
     this.state.resetWorldObjects()
@@ -60,7 +57,7 @@ export class TutorialSession {
     if (this.tutorial.getStep() === TutorialStep.OBSTACLES) {
       const livesBefore = this.state.lives
       const screenBefore = this.state.screen
-      const result = checkCollisions(this.state, now)
+      const result = checkCollisions(this.state)
       if (result === 'passed') {
         this.tutorial.onObstacleDodged()
         playSound('coin')
@@ -107,7 +104,6 @@ export class TutorialSession {
 
       this.obstacleCount++
       const lane = selectTutorialObstacleLane({
-        practiceMode: this.practiceMode,
         obstacleCount: this.obstacleCount,
         playerLane: this.state.lane,
       })
@@ -137,11 +133,7 @@ export class TutorialSession {
     if (available.length < 3) return
 
     for (let i = 0; i < 3; i++) {
-      activateCoin(
-        available[i],
-        lane,
-        getTutorialCoinY(i, this.practiceMode),
-      )
+      activateCoin(available[i], lane, getTutorialCoinY(i))
     }
   }
 

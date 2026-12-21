@@ -5,9 +5,7 @@ import { TutorialStep } from './tutorial'
 const TUTORIAL_LANES: Lane[] = ['left', 'center', 'right']
 const TUTORIAL_BASE_SPEED = 0.6
 const TUTORIAL_OBSTACLE_SPEED = 1.0
-const PRACTICE_COIN_START_Y = 0.54
-const PRACTICE_COIN_SPACING = 0.08
-const RUN_COIN_SPACING = 0.08
+const TUTORIAL_COIN_SPACING = 0.08
 
 interface RandomSource {
   random?: () => number
@@ -32,16 +30,11 @@ export function laneHasTutorialObstacleConflict(
 }
 
 export function selectTutorialObstacleLane(params: {
-  practiceMode: boolean
   obstacleCount: number
   playerLane: Lane
 } & RandomSource): Lane {
-  const { practiceMode, obstacleCount, playerLane } = params
+  const { obstacleCount, playerLane } = params
   const random = params.random ?? Math.random
-
-  if (practiceMode) {
-    return 'center'
-  }
 
   if (obstacleCount % 2 === 0) {
     return playerLane
@@ -68,8 +61,6 @@ export function selectTutorialCoinLane(params: {
   return lanePool[Math.floor(random() * lanePool.length)]
 }
 
-export function getTutorialCoinY(index: number, practiceMode: boolean): number {
-  return practiceMode
-    ? PRACTICE_COIN_START_Y - index * PRACTICE_COIN_SPACING
-    : -(index * RUN_COIN_SPACING)
+export function getTutorialCoinY(index: number): number {
+  return -(index * TUTORIAL_COIN_SPACING)
 }

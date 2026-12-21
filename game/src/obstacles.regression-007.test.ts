@@ -45,7 +45,7 @@ describe('ISSUE-007: multiple obstacle collisions per frame', () => {
     placeObstacle(state, { lane: 'center', y: 0.75 })
     placeObstacle(state, { lane: 'center', y: 0.76 })
 
-    const result = checkCollisions(state, 1000)
+    const result = checkCollisions(state)
 
     expect(result).toBe('hit')
     // Both should have been processed — player loses 2 lives
@@ -61,7 +61,7 @@ describe('ISSUE-007: multiple obstacle collisions per frame', () => {
     placeObstacle(state, { lane: 'center', y: 0.75 })
     placeObstacle(state, { lane: 'center', y: 0.76 })
 
-    const result = checkCollisions(state, 1000)
+    const result = checkCollisions(state)
 
     expect(result).toBe('hit')
     expect(state.screen).toBe('game_over')
@@ -69,7 +69,7 @@ describe('ISSUE-007: multiple obstacle collisions per frame', () => {
     expect(state.lives).toBe(0)
   })
 
-  it('returns hit over deke_success when both happen in same frame', () => {
+  it('returns hit when another obstacle misses in the same frame', () => {
     const state = makePlayingState()
     state.lane = 'center'
     state.avatarX = 0.5
@@ -80,7 +80,7 @@ describe('ISSUE-007: multiple obstacle collisions per frame', () => {
     // Second obstacle: player overlapping (hit)
     placeObstacle(state, { lane: 'center', y: 0.76 })
 
-    const result = checkCollisions(state, 1000)
+    const result = checkCollisions(state)
 
     expect(result).toBe('hit')
     expect(state.lives).toBe(2)

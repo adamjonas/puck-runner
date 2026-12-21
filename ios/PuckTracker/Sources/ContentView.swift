@@ -22,6 +22,7 @@ struct ContentView: View {
     @State private var markingSurface = false
     @State private var draft = PlayingAreaDraft()
     @State private var areaNeedsReview = false
+    @AppStorage(CameraManager.highFrameRateKey) private var highFrameRate = false
 
     private var moving: Bool { cameraManager.isCameraMoving }
     private var ready: Bool { ballDetector.quality.ready && !areaNeedsReview && !moving }
@@ -53,7 +54,9 @@ struct ContentView: View {
                         deke: positionClassifier.isDekeActive,
                         stickhandling: positionClassifier.stickhandlingActive,
                         frequency: positionClassifier.stickhandlingFrequency,
-                        rawPosition: ballDetector.smoothedPosition
+                        rawPosition: ballDetector.smoothedPosition,
+                        capture: cameraManager.stats,
+                        skipped: ballDetector.skippedFrames
                     )
                     .allowsHitTesting(false)
                 }
@@ -69,11 +72,17 @@ struct ContentView: View {
             SettingsView()
                 .environmentObject(webSocketManager)
                 .environmentObject(ballDetector)
+                .environmentObject(positionClassifier)
+                .environmentObject(cameraManager)
         }
         .sheet(isPresented: $showCalibration) {
             CalibrationView()
                 .environmentObject(ballDetector)
                 .environmentObject(positionClassifier)
+        }
+        .onChange(of: highFrameRate) { _ in
+            // Another camera format can show a wider or narrower picture. The outline may no longer fit.
+            if ballDetector.surface != nil { areaNeedsReview = true }
         }
         .onChange(of: areaNeedsReview) { ballDetector.awaitingSurface = $0 }
         .onChange(of: markingSurface) { ballDetector.configuringSurface = $0 }
@@ -505,7 +514,7 @@ struct TrackingOverlayView: View {
                     .position(project(0.5, 0))
                 PlayerGuides(surface: surface, size: geo.size)
             }
-            if confidence > 0.1 {
+            if confidence > SharedTrackerConfig.Confidence.classify {
                 BallReticle(confidence: confidence, color: crosshairColor)
                     .position(x: ballPosition.x * geo.size.width, y: ballPosition.y * geo.size.height)
             }
@@ -532,7 +541,7 @@ private struct BallReticle: View {
     @State private var appeared = false
 
     var body: some View {
-        let locked = confidence >= 0.5
+        let locked = confidence >= SharedTrackerConfig.Confidence.solid
         ZStack {
             Circle()
                 .stroke(.black.opacity(0.62), lineWidth: 5)
@@ -604,6 +613,10 @@ struct DebugInfoBar: View {
     let stickhandling: Bool
     let frequency: Double
     let rawPosition: CGPoint
+    /// What the camera delivered in the last second, and frames lost since it started.
+    let capture: CaptureStats
+    /// Frames that arrived while the detector was still reading the one before.
+    let skipped: Int
 
     var body: some View {
         HStack(spacing: 12) {
@@ -627,6 +640,12 @@ struct DebugInfoBar: View {
                     .foregroundStyle(TrackerPalette.ice)
             }
             Spacer(minLength: 0)
+            Text("\(capture.framesPerSecond) fps")
+            if capture.dropped + skipped > 0 {
+                Text("\(capture.dropped + skipped) missed")
+                    .foregroundStyle(TrackerPalette.amber)
+                    .accessibilityLabel("\(capture.dropped) frames dropped by the camera, \(skipped) skipped by the detector")
+            }
             Text("(\(String(format: "%.2f", rawPosition.x)), \(String(format: "%.2f", rawPosition.y)))")
                 .monospaced()
         }

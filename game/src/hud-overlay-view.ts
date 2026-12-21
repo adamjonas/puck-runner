@@ -2,9 +2,10 @@ import { GameState } from './game-state'
 import type { Announcer } from './announcer'
 import type { PlayerProfile } from './profiles'
 import { elapsedClock, hudMarkup, plainCallout, punch, show, updateText } from './hud-overlay-parts'
+import { encourage } from './encouragement'
 import { formatProfileLabel } from './overlay-utils'
 import { reducedEffects } from './graphics-settings'
-import { PAUSE_RESUME_INPUT_WINDOW_MS } from './runtime-config'
+import { TRACKING_CONFIDENCE_SOLID } from './runtime-config'
 
 interface HudOverlayViewOptions {
   root: HTMLDivElement
@@ -43,19 +44,29 @@ export class HudOverlayView {
     return node
   }
 
+  private cheerFor?: number
+
   update(state: GameState, announcer: Announcer, profile: PlayerProfile | null): void {
     const { screen, now } = state
     const playing = screen === 'playing'
-    const practice = screen === 'tutorial'
+    const tutorial = screen === 'tutorial'
     const paused = screen === 'paused'
     const counting = screen === 'countdown'
     const go = playing && state.elapsed < 640
-    show(this.hud, playing || practice || paused || counting)
+    // One line of encouragement for each countdown.
+    if (!counting) this.cheerFor = undefined
+    else if (this.cheerFor !== state.countdownEnd) {
+      this.cheerFor = state.countdownEnd
+      const cheer = this.el('.drop-cheer')
+      updateText(cheer, encourage(profile, 'run'))
+      show(cheer, !!cheer.textContent)
+    }
+    show(this.hud, playing || tutorial || paused || counting)
     if (this.hud.hidden) return
     const name = profile ? formatProfileLabel(profile, true) : state.playerName
     show(this.el('.scoreboard'), playing)
-    show(this.el('.lesson'), practice)
-    show(this.el('.leave-lesson'), practice)
+    show(this.el('.lesson'), tutorial)
+    show(this.el('.leave-lesson'), tutorial)
     show(this.el('.lost-tracking'), paused)
     show(this.el('.countdown'), counting || go)
     if (paused) updateText(this.el('.recovery p'), state.trackingRecoveryText)
@@ -68,17 +79,17 @@ export class HudOverlayView {
       const sweep = this.el('.sweep')
       sweep.style.strokeDashoffset = reducedEffects() ? '0' : String(1 - ((remaining - 1) % 1000 + 1) / 1000)
     }
-    if (practice) {
+    if (tutorial) {
       const instruction = plainCallout(state.tutorialText)
       updateText(this.el('.lesson strong'), instruction)
       show(this.el('.lane-hint'), !state.trackerConnected && instruction.startsWith('Move left'))
     }
     if (playing) this.updateScoreboard(state, name)
 
-    const hasSignal = state.lastInputTime > 0 && (playing || practice)
+    const hasSignal = state.lastInputTime > 0 && (playing || tutorial)
     show(this.el('.signal'), hasSignal)
     if (hasSignal) {
-      const fresh = state.confidence >= .5 && now - state.lastInputTime < PAUSE_RESUME_INPUT_WINDOW_MS
+      const fresh = state.trackingFresh(TRACKING_CONFIDENCE_SOLID, now)
       this.el('.signal').classList.toggle('searching', !fresh)
       updateText(this.el('.signal strong'), fresh ? 'Tracking' : 'Searching for ball')
       if (!this.el('#latency').hidden) updateText(this.el('#latency'), state.latencyBreakdown || 'Waiting for timing data')
@@ -86,8 +97,6 @@ export class HudOverlayView {
 
     show(this.el('.handling'), playing && state.touchStreak > 0)
     if (state.touchStreak > 0) updateText(this.el('.handling b'), 'Stickhandling ×' + state.touchStreak)
-    show(this.el('.deke'), playing && state.elapsed >= GameState.DEKE_UNLOCK_MS - 10000)
-    if (!this.el('.deke').hidden) this.updateDeke(state)
 
     const hit = playing && now - state.lastHitTime < 700
     const combo = playing && state.comboText && now < state.comboTextUntil
@@ -134,15 +143,5 @@ export class HudOverlayView {
     updateText(this.el('.timer'), elapsedClock(state.elapsed))
     updateText(this.el('.pace b'), state.speed.toFixed(1) + '×')
     updateText(this.el('.player'), name || 'Score')
-  }
-
-  private updateDeke(state: GameState): void {
-    const remaining = state.isDekeUnlocked ? state.dekeCooldownUntil - state.now : GameState.DEKE_UNLOCK_MS - state.elapsed
-    const text = state.isDekeInvincible ? 'Deke active' : state.isDekeReady ? '↓ Deke ready' : `Deke in ${Math.ceil(Math.max(0, remaining) / 1000)}s`
-    updateText(this.el('.deke b'), text)
-    this.el('.deke').classList.toggle('ready', state.isDekeReady)
-    this.el('.deke').classList.toggle('active', state.isDekeInvincible)
-    const progress = 1 - Math.min(1, Math.max(0, remaining / GameState.DEKE_COOLDOWN_MS))
-    this.el('.deke i').style.transform = `scaleX(${progress})`
   }
 }

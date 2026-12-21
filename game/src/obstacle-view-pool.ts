@@ -1,7 +1,10 @@
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
-import { HIT_THRESHOLD, MOVING_HIT_HALF_WIDTH } from './collision-geometry'
+import { HIT_THRESHOLD, MOVING_HIT_HALF_WIDTH, PLAYER_Y } from './collision-geometry'
+import { FaceDeck } from './face-deck'
+import { faceTextures } from './face-library'
 import type { Obstacle } from './game-state'
+import { RushDefender } from './rush-defender'
 
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { gradient, groundPlane, paintTexture } from './rink-art'
@@ -24,13 +27,21 @@ interface PoolItem {
   marker: THREE.Mesh
   models: Map<ObstacleType, THREE.Group>
   passedAt: number
+  /** The skater, in a slot that has shown a defender. Unlike the other models it moves, so it is not a clone. */
+  defender?: RushDefender
+  /** How far down the rink this slot's defender was last drawn, or -1 with none on the ice. */
+  skatedTo: number
 }
+
+/** A defender next to the puck, against its size in Defender Rush. */
+const DEFENDER_SIZE = 1.3
 
 /** Share geometry, materials and textures. A slot only attaches models it has used. */
 export class ObstacleViewPool {
   private readonly beacon = beaconMaterial()
   private readonly slots: PoolItem[] = []
   private readonly templates = new Map<ObstacleType, THREE.Group>()
+  private readonly faces = new FaceDeck(faceTextures)
   private readonly warning = new THREE.MeshBasicMaterial({
     map: warningTexture(), transparent: true, depthWrite: false,
   })
@@ -53,7 +64,7 @@ export class ObstacleViewPool {
       root.add(marker)
       root.visible = false
       scene.add(root)
-      this.slots.push({ root, marker, models: new Map(), passedAt: -1 })
+      this.slots.push({ root, marker, models: new Map(), passedAt: -1, skatedTo: -1 })
     }
   }
 
@@ -80,7 +91,7 @@ export class ObstacleViewPool {
   reset(): void {
     for (const slot of this.slots) {
       slot.root.visible = false
-      slot.passedAt = -1
+      slot.passedAt = slot.skatedTo = -1
     }
   }
 
@@ -93,7 +104,7 @@ export class ObstacleViewPool {
       const main = this.slots[i * 2], other = this.slots[i * 2 + 1]
       if (!obstacle?.active) {
         main.root.visible = other.root.visible = false
-        main.passedAt = other.passedAt = -1
+        main.passedAt = other.passedAt = main.skatedTo = other.skatedTo = -1
         continue
       }
       const z = farZ + obstacle.y * (nearZ - farZ)
@@ -118,15 +129,35 @@ export class ObstacleViewPool {
     marker.visible = !obstacle.passed
     marker.scale.x = obstacle.moving ? MOVING_HIT_HALF_WIDTH * 2 / .28 : 1
 
-    if (!models.has(obstacle.type)) {
-      const view = this.templates.get(obstacle.type)!.clone()
-      root.add(view)
-      models.set(obstacle.type, view)
+    if (obstacle.type === 'defender') this.skate(slot, obstacle, time, reduced)
+    else {
+      slot.skatedTo = -1
+      if (!models.has(obstacle.type)) {
+        const view = this.templates.get(obstacle.type)!.clone()
+        root.add(view)
+        models.set(obstacle.type, view)
+      }
     }
     for (const [type, model] of models) {
       model.visible = type === obstacle.type
       model.rotation.y = obstacle.moving && !reduced ? .36 * Math.sign(obstacle.movingTargetX - obstacle.movingX) : 0
     }
+  }
+
+  /** A defender from Defender Rush, striding up the lane and reaching for the puck as they arrive. */
+  private skate(slot: PoolItem, obstacle: Obstacle, time: number, reduced: boolean): void {
+    if (!slot.defender) {
+      slot.defender = new RushDefender(slot.root)
+      slot.defender.root.scale.setScalar(DEFENDER_SIZE)
+      slot.models.set('defender', slot.defender.root)
+    }
+    // Someone new has come out when the slot had no defender, or its obstacle has started again from the far end.
+    if (slot.skatedTo < 0 || obstacle.y < slot.skatedTo) {
+      const onIce = this.slots.flatMap(other => other !== slot && other.skatedTo >= 0 ? other.defender?.wearing ?? [] : [])
+      slot.defender.wear(this.faces.deal(1, onIce)[0] ?? null)
+    }
+    slot.skatedTo = obstacle.y
+    slot.defender.pose(time + this.slots.indexOf(slot) * 171, Math.min(1, obstacle.y / PLAYER_Y), 0, reduced)
   }
 }
 

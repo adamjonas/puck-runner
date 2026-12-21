@@ -24,7 +24,7 @@ export const hudMarkup = `
     </div>
   </section>
   <section class="lesson">
-    <div class="eyebrow">Practice</div>
+    <div class="eyebrow">Tutorial</div>
     <strong role="status"></strong>
     <div class="lane-hint"><kbd>←</kbd> <kbd>→</kbd></div>
   </section>
@@ -32,8 +32,7 @@ export const hudMarkup = `
   <div class="ice-flash"></div>
   <div class="callout"><strong role="status"></strong></div>
   <div class="skills">
-    <span class="handling">${icon('practice')}<b></b></span>
-    <span class="deke">${icon('shield')}<b></b><i></i></span>
+    <span class="handling">${icon('stick')}<b></b></span>
   </div>
   <div class="signal">
     <button aria-expanded="false" aria-controls="latency">${icon('track')}<strong></strong></button>
@@ -42,6 +41,7 @@ export const hudMarkup = `
   <section class="countdown">
     <div class="drop">
       <div class="drop-name"></div>
+      <p class="cheer-line drop-cheer" hidden></p>
       <div class="dial">
         <svg aria-hidden="true" viewBox="0 0 120 120" fill="none" stroke="currentColor">
           <circle r="55" cx="60" cy="60" opacity=".3" stroke-dasharray="2 3.76" stroke-width="5"/>

@@ -7,7 +7,6 @@ import {
 
 export interface ControllableTrackingResolution {
   shouldApplyControls: boolean
-  shouldTriggerDeke: boolean
   stickhandlingActive: boolean
   stickhandlingFrequency: number
   stickhandlingStreakStart: number
@@ -40,8 +39,6 @@ interface StickhandlingStateParams {
 interface ControllableTrackingParams {
   screen: GameScreenState
   confidence: number
-  inputDeke: boolean
-  prevDeke: boolean
   now: number
   stickhandling: StickhandlingStateParams
 }
@@ -110,7 +107,6 @@ export function resolveControllableTracking(
   if (!isControllableTrackingScreen(params.screen)) {
     return {
       shouldApplyControls: false,
-      shouldTriggerDeke: false,
       ...stickhandling,
     }
   }
@@ -118,14 +114,12 @@ export function resolveControllableTracking(
   if (params.confidence < TRACKING_CONFIDENCE_MIN) {
     return {
       shouldApplyControls: false,
-      shouldTriggerDeke: false,
       ...stickhandling,
     }
   }
 
   return {
     shouldApplyControls: true,
-    shouldTriggerDeke: params.screen === 'playing' && params.inputDeke && !params.prevDeke,
     ...stickhandling,
   }
 }

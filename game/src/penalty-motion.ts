@@ -1,4 +1,4 @@
-import { clamp01, NET, type PenaltySeries, type Shot } from './penalty-series'
+import { clamp01, NET, smoothStep, type PenaltySeries, type Shot } from './penalty-series'
 
 export const PUCK_HEIGHT = .172
 const GRAVITY = 43
@@ -30,6 +30,27 @@ export function meshImpact(shot: Shot) {
   const back = (NET.depth - .61) / shot.originZ
   const travel = Math.min(side, back)
   return { ...flightPoint(shot, 1 + travel), travel, side: side < back }
+}
+
+/** The blade lifts along the aim line, then falls back to the skater's
+ * right before the goalie and stick return to center for the next try. */
+export function bladePosition(s: PenaltySeries) {
+  const swing = s.phase === 'flight' ? smoothStep(s.phaseMs / 145) : s.shot ? 1 : 0
+  const recover = s.phase === 'result' ? smoothStep(s.phaseMs / 395) : 0
+  const reach = (1 - recover) * (1 - s.resetProgress)
+  const rest = recover * (1 - s.resetProgress)
+  const shotDirection = (s.shot?.targetX ?? s.puckX) - s.puckX
+  return {
+    x: (s.puckX + shotDirection * .22 * swing) * reach + 4.35 * rest,
+    y: 1.12 * swing * swing * reach + .18 * rest,
+    z: (s.puckZ - 2.18 * swing) * reach + (NET.puckStartZ + 2.85) * rest + NET.puckStartZ * s.resetProgress,
+    follow: swing * reach,
+  }
+}
+
+/** Compression of the goalie's gear after contact, with a small rebound. */
+export function saveKick(ms: number): number {
+  return ms < 0 || ms >= 600 ? 0 : 1.75 * Math.sin(ms / 56) * Math.exp(-ms / 116)
 }
 
 export function puckPosition(s: PenaltySeries) {

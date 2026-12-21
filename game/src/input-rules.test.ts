@@ -16,8 +16,6 @@ describe('input-rules', () => {
     expect(resolveControllableTracking({
       screen: 'playing',
       confidence: 0.1,
-      inputDeke: true,
-      prevDeke: false,
       now: 1000,
       stickhandling: {
         screen: 'playing',
@@ -35,56 +33,10 @@ describe('input-rules', () => {
     }).shouldApplyControls).toBe(false)
   })
 
-  it('triggers deke only on a playing-screen rising edge', () => {
-    expect(resolveControllableTracking({
-      screen: 'playing',
-      confidence: 0.9,
-      inputDeke: true,
-      prevDeke: false,
-      now: 1000,
-      stickhandling: {
-        screen: 'playing',
-        confidence: 0.9,
-        reportedActive: false,
-        reportedCooldown: false,
-        reportedFrequency: 0,
-        currentActive: false,
-        currentFrequency: 0,
-        streakStart: 0,
-        lastActiveTime: 0,
-        silkyMittsAwarded: false,
-        now: 1000,
-      },
-    }).shouldTriggerDeke).toBe(true)
-
-    expect(resolveControllableTracking({
-      screen: 'tutorial',
-      confidence: 0.9,
-      inputDeke: true,
-      prevDeke: false,
-      now: 1000,
-      stickhandling: {
-        screen: 'tutorial',
-        confidence: 0.9,
-        reportedActive: false,
-        reportedCooldown: false,
-        reportedFrequency: 0,
-        currentActive: false,
-        currentFrequency: 0,
-        streakStart: 0,
-        lastActiveTime: 0,
-        silkyMittsAwarded: false,
-        now: 1000,
-      },
-    }).shouldTriggerDeke).toBe(false)
-  })
-
   it('updates stickhandling streak state from tracker activity', () => {
     expect(resolveControllableTracking({
       screen: 'playing',
       confidence: 0.9,
-      inputDeke: false,
-      prevDeke: false,
       now: 1000,
       stickhandling: {
         screen: 'playing',
@@ -110,8 +62,6 @@ describe('input-rules', () => {
     expect(resolveControllableTracking({
       screen: 'playing',
       confidence: 0.9,
-      inputDeke: false,
-      prevDeke: false,
       now: 1700,
       stickhandling: {
         screen: 'playing',
@@ -138,8 +88,6 @@ describe('input-rules', () => {
     expect(resolveControllableTracking({
       screen: 'playing',
       confidence: 0.9,
-      inputDeke: false,
-      prevDeke: false,
       now: 1900,
       stickhandling: {
         screen: 'playing',
@@ -167,8 +115,6 @@ describe('input-rules', () => {
     expect(resolveControllableTracking({
       screen: 'playing',
       confidence: 0.12,
-      inputDeke: false,
-      prevDeke: false,
       now: 1000,
       stickhandling: {
         screen: 'playing',
@@ -195,8 +141,6 @@ describe('input-rules', () => {
     expect(resolveControllableTracking({
       screen: 'playing',
       confidence: 0.9,
-      inputDeke: false,
-      prevDeke: false,
       now: 1400,
       stickhandling: {
         screen: 'playing',
@@ -219,8 +163,6 @@ describe('input-rules', () => {
     expect(resolveControllableTracking({
       screen: 'playing',
       confidence: 0.9,
-      inputDeke: false,
-      prevDeke: false,
       now: 1501,
       stickhandling: {
         screen: 'playing',

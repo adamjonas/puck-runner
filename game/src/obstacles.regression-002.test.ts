@@ -45,25 +45,10 @@ describe('ISSUE-002: obstacle passes through player on low FPS', () => {
     // PLAYER_Y = 0.75, HIT_THRESHOLD = 0.06, so > 0.81 means "passed"
     placeObstacle(state, { lane: 'center', y: 0.85 })
 
-    const result = checkCollisions(state, 1000)
+    const result = checkCollisions(state)
 
     expect(result).toBe('hit')
     expect(state.lives).toBe(2)
-  })
-
-  it('still grants deke_success when deke-invincible and obstacle passes through', () => {
-    const state = makePlayingState()
-    state.lane = 'center'
-    state.avatarX = 0.5
-    state.dekeInvincibleUntil = 2000 // still invincible
-    state.syncTime(1000)
-
-    placeObstacle(state, { lane: 'center', y: 0.85 })
-
-    const result = checkCollisions(state, 1000)
-
-    expect(result).toBe('deke_success')
-    expect(state.lives).toBe(3) // no life lost
   })
 
   it('marks passed without hit when player is in a different lane', () => {
@@ -73,7 +58,7 @@ describe('ISSUE-002: obstacle passes through player on low FPS', () => {
 
     placeObstacle(state, { lane: 'center', y: 0.85 })
 
-    const result = checkCollisions(state, 1000)
+    const result = checkCollisions(state)
 
     expect(result).toBe('passed')
     expect(state.lives).toBe(3)

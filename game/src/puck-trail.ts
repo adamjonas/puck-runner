@@ -50,7 +50,7 @@ export class TrailRibbon {
   private readonly incoming = new THREE.Vector2()
   private readonly widths = new Float32Array(STEPS + 1)
 
-  write(path: TrailPath, x: number, distance: number, boost: number): void {
+  write(path: TrailPath, x: number, distance: number): void {
     const { count } = path
     const { position, uv } = this.geometry.attributes
     this.geometry.setDrawRange(0, count * 6)
@@ -71,7 +71,7 @@ export class TrailRibbon {
       const before = p[Math.max(i - 1, 0)], after = p[Math.min(i + 1, count)]
       this.incoming.set(p[i].y - before.y, before.x - p[i].x).normalize()
       n[i].set(after.y - p[i].y, p[i].x - after.x).normalize().add(this.incoming).normalize()
-      this.widths[i] = (1.44 + boost * .55) * (1 - .52 * i / STEPS)
+      this.widths[i] = 1.44 * (1 - .52 * i / STEPS)
       if (i === 0) continue
       // Intersect adjacent normals, leaving a little space before their crossing.
       const turn = Math.abs(n[i - 1].cross(n[i]))
@@ -98,8 +98,10 @@ function trailTexture(): THREE.CanvasTexture {
   return paintTexture(128, 256, ctx => {
     const across = ctx.createLinearGradient(0, 0, 128, 0)
     for (const [x, color] of [
-      [0, '#196cc100'], [.12, '#195da4dc'], [.19, '#ffffffff'], [.24, '#16bdffdf'],
-      [.5, '#043ba88c'], [.76, '#16bdffdf'], [.81, '#ffffffff'], [.88, '#195da4dc'], [1, '#196cc100'],
+      [0, '#24375d00'], [.09, '#25365faa'], [.12, '#e4f6fffc'], [.15, '#07193275'],
+      [.21, '#ffffff'], [.26, '#d4eaffdf'], [.5, '#2f478984'],
+      [.74, '#d4eaffdf'], [.79, '#ffffff'], [.85, '#07193275'], [.88, '#e4f6fffc'],
+      [.91, '#25365faa'], [1, '#24375d00'],
     ] as const) across.addColorStop(x, color)
     ctx.fillStyle = across
     ctx.fillRect(0, 0, 128, 256)
@@ -109,11 +111,12 @@ function trailTexture(): THREE.CanvasTexture {
   })
 }
 
+
 export class PuckTrail {
   private readonly path = new TrailPath()
   private readonly ribbon = new TrailRibbon()
   private readonly mesh = new THREE.Mesh(this.ribbon.geometry, new THREE.MeshBasicMaterial({
-    map: trailTexture(), transparent: true, depthWrite: false,
+    map: trailTexture(), transparent: true, depthWrite: false, color: 0x64edff, opacity: .84,
   }))
 
   constructor(scene: THREE.Object3D, z: number) {
@@ -129,12 +132,11 @@ export class PuckTrail {
     this.mesh.visible = false
   }
 
-  update(x: number, distance: number, boost: number): void {
+  update(x: number, distance: number): void {
     const path = this.path
     path.advance(x, distance)
     if (path.count < 2) return
     this.mesh.visible = true
-    this.mesh.material.opacity = .84 + boost * .16
-    this.ribbon.write(path, x, distance, boost)
+    this.ribbon.write(path, x, distance)
   }
 }

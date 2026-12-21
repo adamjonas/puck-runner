@@ -1,4 +1,5 @@
 import type { TrackingInput } from '@shared/protocol'
+import { PAUSE_RESUME_INPUT_WINDOW_MS, recentTrackingSample, TRACKING_CONFIDENCE_SOLID } from './runtime-config'
 
 export const pauseGuidance: Record<NonNullable<TrackingInput['trackingPause']>, string> = {
   marking: 'On your iPhone, tap the edge nearest your feet and choose Use area, or tap Cancel.',
@@ -21,8 +22,8 @@ export class TrackingRecovery {
   }
 
   update(now: number, sampleTime: number, confidence: number): { text: string; ready: boolean } {
-    const fresh = sampleTime > 0 && now >= sampleTime && now - sampleTime < 200 && confidence >= 0.5
-    const interrupted = this.previousUpdate !== null && now - this.previousUpdate > 200
+    const fresh = recentTrackingSample(sampleTime, now) && confidence >= TRACKING_CONFIDENCE_SOLID
+    const interrupted = this.previousUpdate !== null && now - this.previousUpdate >= PAUSE_RESUME_INPUT_WINDOW_MS
     if (!fresh || interrupted) this.reset()
     this.previousUpdate = now
     if (!fresh) return { text: 'Tracking lost — bring the ball back into view', ready: false }

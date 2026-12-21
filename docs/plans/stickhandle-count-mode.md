@@ -27,13 +27,15 @@ The phone app does not change for this feature.
 
 ### Counting rule
 
-Counted in the browser from `TrackingInput.lane`.
+> Changed on 2026-12-19 by `latency-and-ball-tracking.md`, Phase 2. The phone now counts crossings by this same rule and sends a running total, `stickhandling.zoneCrossings`. The browser scores the growth in that total, at most 4 a message, and counts from `TrackingInput.lane` as described here only for a phone build that does not send it. A ball hidden for one or two frames, and no longer than 50 ms, keeps its side on both sides of the link, which narrows rule 5: only a longer loss or a phone-reported pause clears the side.
+
+The phone counts crossings. The browser uses the same lane rule when a tracker omits the running total.
 
 1. The ball has a **side**: `left`, `right`, or none. Entering the left or right lane sets the side. The centre lane never changes it.
 2. When the side changes from `left` to `right` or from `right` to `left`, the count goes up by 1.
 3. The first side reached counts 0.
-4. A frame is used only when all of these hold: the clock is running, `trackingPause` is unset, confidence is at least `TRACKING_CONFIDENCE_MIN` (0.15), and the frame is not stale (the existing 200 ms transit check in `InputManager.receiveTrackingInput`).
-5. After any freeze or pause the side is cleared, so the first zone reached afterwards counts 0.
+4. A frame counts while the clock is running, `trackingPause` is unset, confidence is at least `TRACKING_CONFIDENCE_MIN` (0.15) and estimated capture age is below 200 ms.
+5. A blink of up to two missed frames keeps the side if the ball returns within 50 ms. A longer loss, a setup pause or a tracker change clears the reference. The first outside zone reached afterwards counts 0.
 
 Examples: left, centre, left = 0. Left, right = 1. Left, right, left, right = 3. Left, centre, right = 1.
 
@@ -133,7 +135,7 @@ Write tests first.
 
 ## Known Risk
 
-`WebSocketManager.send` replaces a queued sample with the newest one while a send is in flight. On a Wi-Fi stall a very brief zone visit can be dropped and the count can come in low. Accepted for the first version. If hand counts disagree in the manual test, move the crossing count to the phone as a running total, the way the in-lane touch spec does.
+Older phones that send lanes alone can miss a brief visit during a Wi-Fi stall. On newer builds the phone total preserves those visits once the game has a starting side. Deliberately discarding a stale interval can lose crossings during that interval.
 
 ## Rollback
 

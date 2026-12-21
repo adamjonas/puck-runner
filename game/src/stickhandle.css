@@ -44,6 +44,7 @@
   font: italic 800 14vh/1 var(--display); text-transform: uppercase; color: #fff;
   -webkit-text-stroke: .045em #041831; paint-order: stroke fill; text-shadow: 0 .05em #041831, 0 .07em .2em #12365880;
 }
+.sh-cheer { position: absolute; top: 24%; inset-inline: 0; }
 .sh-prompt {
   position: absolute; left: 50%; bottom: 5vh; transform: translateX(-50%); isolation: isolate;
   display: flex; align-items: center; justify-content: center; width: max-content; max-width: 92vw;
@@ -57,7 +58,7 @@
 .sh-final {
   position: absolute; inset: 0; display: grid; isolation: isolate; overflow: auto; pointer-events: auto;
   background: linear-gradient(90deg, #031127f5, #031127dd 28%, transparent 62%),
-    url('/art/breakaway.webp') center / cover no-repeat, var(--ink);
+    url('/art/edgework.webp') center / cover no-repeat, var(--ink);
   animation: whistle .4s ease-out;
 }
 .sh-final section { position: relative; margin: auto 0 auto max(7vw, 50vw - 35em); width: min(40vw, 25em); padding: 2em 0; }
@@ -66,7 +67,14 @@
 .sh-final h2 { font: italic 800 5.1em/1 var(--display); text-transform: uppercase; text-shadow: 0 .04em #21517e; }
 .sh-total { display: flex; align-items: baseline; gap: .5em; font: italic 800 2em/1 var(--display); text-transform: uppercase; }
 .sh-total strong { font-size: 3.5em; color: var(--cyan); }
-.sh-final.record .sh-total strong { color: var(--gold); }
+.sh-final.record .sh-total strong {
+  color: var(--gold); text-shadow: 0 .045em #ad4b0c, 0 0 .46em #ffb22154;
+  animation: score-land .48s .18s cubic-bezier(.19,.9,.32,1.17) backwards;
+}
+@keyframes score-land {
+  from { opacity: 0; transform: translateY(-.36em) scale(1.24) rotate(-6deg); }
+  70% { transform: translateY(.03em) scale(.94); }
+}
 .sh-summary { margin: 1em 0 .5em; color: var(--frost); font-size: 1.13em; overflow-wrap: anywhere; }
 .sh-recenter { height: 1.2em; margin-top: 1em; color: var(--cyan); text-align: center; font-size: .9em; }
 .sh-final:not(.has-tracker) .gesture { display: none; }
@@ -82,8 +90,9 @@
   .sh-play header strong { max-width: 77vw; }
   .sh-board { width: 90vw; margin-top: calc(5vh + 3em); }
   .sh-ready { top: 33%; }
+  .sh-cheer { top: 48%; }
   .sh-final { background: linear-gradient(0deg, var(--ink) 40%, #031127d9 56%, transparent 80%),
-    url('/art/breakaway.webp') 82% top / auto 68% no-repeat, var(--ink); }
+    url('/art/edgework.webp') 78% top / auto 55% no-repeat, var(--ink); }
   .sh-final section { margin: auto auto 0; width: min(87vw, 25em); text-align: center; }
   .sh-final .eyebrow, .sh-total { justify-content: center; }
 }

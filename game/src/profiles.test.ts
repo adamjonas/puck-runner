@@ -6,8 +6,10 @@ import {
   getLeaderboard,
   loadProfiles,
   recordPenaltyResult,
+  recordRushResult,
   recordStickhandleResult,
   recordRunResult,
+  resetProfileStats,
   markTutorialComplete,
   setTutorialComplete,
   updateProfile,
@@ -27,7 +29,33 @@ beforeEach(() => {
   storage.clear()
 })
 
+it('stores a separate best, ignores invalid scores, and includes it in profile reset', () => {
+  expect(recordRushResult('cora', 7)?.rushBest).toBe(7)
+  recordRushResult('Cora', 4)
+  expect(recordRushResult('Cora', 13)).toBeNull()
+  expect(loadProfiles().find(p => p.name === 'Cora')).toMatchObject({ rushBest: 7, highScore: 0, gamesPlayed: 0 })
+  expect(resetProfileStats('Cora')?.rushBest).toBeUndefined()
+})
+
 describe('stickhandle records', () => {
+  it('reuses unchanged stored data without sharing mutable profiles or hiding external edits', () => {
+    const key = 'puck-runner-profiles'
+    const saved = { name: 'Updated', highScore: 21, gamesPlayed: 1, bestCombo: 'fast' }
+    storage.set(key, JSON.stringify([saved]))
+    const parse = vi.spyOn(JSON, 'parse')
+    try {
+      loadProfiles().find(p => p.name === saved.name)!.highScore = 5
+      const same = loadProfiles().find(p => p.name === saved.name)
+      const reads = parse.mock.calls.length
+      expect(same?.highScore).toBe(21)
+      expect(reads).toBe(1)
+      storage.set(key, JSON.stringify([{ ...saved, highScore: 33 }]))
+      expect(loadProfiles().find(p => p.name === saved.name)?.highScore).toBe(33)
+    } finally {
+      parse.mockRestore()
+    }
+  })
+
   it.each(['Cora', 'Jamie'])('round trips the personal best for %s with other scores intact', name => {
     addProfile('Jamie')
     recordPenaltyResult(name, 4)
@@ -71,8 +99,8 @@ describe('penalty records', () => {
     expect(recordPenaltyResult('Cora', 4)?.penaltyBest).toBe(4)
     expect(recordPenaltyResult('Cora', 2)?.penaltyBest).toBe(4)
     expect(recordPenaltyResult('Jamie', 5)?.penaltyBest).toBe(5)
-    expect(loadProfiles()).toEqual(before.map(p => p.name === 'Colby' ? p
-      : { ...p, penaltyBest: p.name === 'Cora' ? 4 : 5 }))
+    const bests: Record<string, number> = { Cora: 4, Jamie: 5 }
+    expect(loadProfiles()).toEqual(before.map(p => p.name in bests ? { ...p, penaltyBest: bests[p.name] } : p))
     recordRunResult('Jamie', { score: 73 })
     expect(loadProfiles().find(p => p.name === 'Jamie')?.penaltyBest).toBe(5)
   })
@@ -126,12 +154,12 @@ describe('loadProfiles', () => {
 
     const profiles = loadProfiles()
 
-    expect(profiles).toHaveLength(3)
+    expect(profiles.map((profile) => profile.name)).toEqual(['Cora', 'Colby', 'Caleb', 'Wayne'])
     expect(profiles[0]).toMatchObject({
       name: 'Cora',
       highScore: 240,
       avatar: '/avatars/cora.jpg',
-      jerseyNumber: 12,
+      jerseyNumber: 15,
     })
     expect(profiles[1]).toMatchObject({
       name: 'Colby',
@@ -139,12 +167,46 @@ describe('loadProfiles', () => {
       avatar: '/avatars/colby.jpg',
       jerseyNumber: 27,
     })
-    expect(profiles[2]).toMatchObject({
+    expect(profiles[3]).toMatchObject({
       name: 'Wayne',
       highScore: 999,
       gamesPlayed: 9,
       bestCombo: 'LEGACY',
       tutorialComplete: true,
+    })
+  })
+
+  it('has Caleb as a family skater with his photo and number 26', () => {
+    expect(loadProfiles()[2]).toMatchObject({
+      name: 'Caleb',
+      jerseyNumber: 26,
+      avatar: '/avatars/caleb.jpg',
+      highScore: 0,
+    })
+  })
+
+  it('keeps the scores of a Caleb who was added by hand before he had a photo', () => {
+    storage.set(SCORE_RESET_MIGRATION_KEY, '1')
+    storage.set(
+      'puck-runner-profiles',
+      JSON.stringify([
+        { name: 'Wayne', highScore: 10, gamesPlayed: 1, bestCombo: '', tutorialComplete: false },
+        { name: 'caleb', highScore: 430, gamesPlayed: 6, bestCombo: 'THE DANGLE', tutorialComplete: true, penaltyBest: 3 },
+      ]),
+    )
+
+    const profiles = loadProfiles()
+
+    expect(profiles.map((profile) => profile.name)).toEqual(['Cora', 'Colby', 'Caleb', 'Wayne'])
+    expect(profiles[2]).toMatchObject({
+      name: 'Caleb',
+      jerseyNumber: 26,
+      avatar: '/avatars/caleb.jpg',
+      highScore: 430,
+      gamesPlayed: 6,
+      bestCombo: 'THE DANGLE',
+      tutorialComplete: true,
+      penaltyBest: 3,
     })
   })
 
@@ -196,7 +258,7 @@ describe('loadProfiles', () => {
       gamesPlayed: 2,
       bestCombo: 'WHEELS',
     })
-    expect(profiles[2]).toMatchObject({
+    expect(profiles[3]).toMatchObject({
       name: 'Wayne',
       highScore: 999,
     })
@@ -216,7 +278,7 @@ describe('addProfile', () => {
       tutorialComplete: false,
     })
 
-    expect(loadProfiles().map((profile) => profile.name)).toEqual(['Cora', 'Colby', 'Wayne'])
+    expect(loadProfiles().map((profile) => profile.name)).toEqual(['Cora', 'Colby', 'Caleb', 'Wayne'])
   })
 
   it('rejects duplicates against builtin names', () => {
@@ -229,21 +291,21 @@ describe('addProfile', () => {
     }
 
     expect(addProfile('Player20')).toBeNull()
-    expect(loadProfiles()).toHaveLength(22)
+    expect(loadProfiles()).toHaveLength(23)
   })
 })
 
 describe('deleteProfile', () => {
   it('does not delete builtin profiles', () => {
     expect(deleteProfile('Cora')).toBe(false)
-    expect(loadProfiles().map((profile) => profile.name)).toEqual(['Cora', 'Colby'])
+    expect(loadProfiles().map((profile) => profile.name)).toEqual(['Cora', 'Colby', 'Caleb'])
   })
 
   it('deletes custom profiles only', () => {
     addProfile('Wayne')
 
     expect(deleteProfile('Wayne')).toBe(true)
-    expect(loadProfiles().map((profile) => profile.name)).toEqual(['Cora', 'Colby'])
+    expect(loadProfiles().map((profile) => profile.name)).toEqual(['Cora', 'Colby', 'Caleb'])
   })
 })
 
@@ -258,7 +320,7 @@ describe('updateProfile', () => {
       bestCombo: 'THE SNIPE',
       tutorialComplete: true,
       avatar: '/avatars/cora.jpg',
-      jerseyNumber: 12,
+      jerseyNumber: 15,
     })
   })
 
@@ -285,6 +347,7 @@ describe('getLeaderboard', () => {
       'Colby:300',
       'Wayne:200',
       'Cora:100',
+      'Caleb:0',
     ])
   })
 })
@@ -300,6 +363,32 @@ describe('recordRunResult', () => {
       bestCombo: 'TOP SHELF',
       tutorialComplete: false,
     })
+  })
+})
+
+describe('resetProfileStats', () => {
+  it('clears every score and best, and keeps the skater, their tutorial progress and everyone else', () => {
+    updateProfile('Cora', 1200, 'hat trick', true)
+    recordPenaltyResult('Cora', 4)
+    recordStickhandleResult('Cora', 37)
+    updateProfile('Colby', 300)
+    addProfile('Maya')
+    updateProfile('Maya', 50)
+
+    expect(resetProfileStats('cora')).toEqual({ ...BUILTIN_PROFILES[0], tutorialComplete: true })
+
+    const [cora, colby, , maya] = loadProfiles()
+    expect(cora).toEqual({ ...BUILTIN_PROFILES[0], tutorialComplete: true })
+    expect(colby).toMatchObject({ name: 'Colby', highScore: 300, gamesPlayed: 1 })
+    expect(maya).toMatchObject({ name: 'Maya', highScore: 50, gamesPlayed: 1 })
+    // Nothing is left behind in storage to come back later.
+    const stored = JSON.parse(storage.get('puck-runner-profiles')!)[0]
+    expect(stored).not.toHaveProperty('penaltyBest')
+    expect(stored).not.toHaveProperty('stickhandleBest')
+  })
+
+  it('returns null for a player who does not exist', () => {
+    expect(resetProfileStats('Nobody')).toBeNull()
   })
 })
 

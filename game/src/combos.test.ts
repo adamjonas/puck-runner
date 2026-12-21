@@ -26,170 +26,12 @@ describe('ComboDetector', () => {
     expect(result).toBeNull()
   })
 
-  it('returns null for a standalone deke_success event', () => {
-    const result = detector.check(state, {
-      type: 'deke_success',
-      time: 1000,
-    })
-    expect(result).toBeNull()
-  })
-
   it('returns null for an obstacle_dodged without stickhandling', () => {
     const result = detector.check(state, {
       type: 'obstacle_dodged',
       time: 1000,
     })
     expect(result).toBeNull()
-  })
-
-  // ---------------------------------------------------------------------------
-  // THE SNIPE
-  // ---------------------------------------------------------------------------
-
-  describe('THE SNIPE', () => {
-    it('triggers when deke_success + coin_collected within 1 second', () => {
-      detector.check(state, { type: 'deke_success', time: 5000 })
-      const result = detector.check(state, {
-        type: 'coin_collected',
-        time: 5500,
-        lane: 'center',
-      })
-      expect(result).toBe('THE SNIPE')
-    })
-
-    it('triggers at exactly 1 second boundary', () => {
-      detector.check(state, { type: 'deke_success', time: 5000 })
-      const result = detector.check(state, {
-        type: 'coin_collected',
-        time: 6000,
-        lane: 'center',
-      })
-      expect(result).toBe('THE SNIPE')
-    })
-
-    it('does NOT trigger if events are more than 1 second apart', () => {
-      detector.check(state, { type: 'deke_success', time: 5000 })
-      const result = detector.check(state, {
-        type: 'coin_collected',
-        time: 6001,
-        lane: 'center',
-      })
-      expect(result).toBeNull()
-    })
-
-    it('adds 50 bonus points to state score', () => {
-      const scoreBefore = state.score
-      detector.check(state, { type: 'deke_success', time: 5000 })
-      detector.check(state, {
-        type: 'coin_collected',
-        time: 5500,
-        lane: 'center',
-      })
-      // 50 points for THE SNIPE (applied via addScore which uses multiplier)
-      expect(state.score).toBe(scoreBefore + 50)
-    })
-
-    it('consumes the deke so it cannot double-trigger', () => {
-      detector.check(state, { type: 'deke_success', time: 5000 })
-      detector.check(state, {
-        type: 'coin_collected',
-        time: 5300,
-        lane: 'center',
-      })
-
-      // Second coin should NOT trigger another SNIPE
-      const result = detector.check(state, {
-        type: 'coin_collected',
-        time: 5600,
-        lane: 'left',
-      })
-      expect(result).toBeNull()
-    })
-  })
-
-  // ---------------------------------------------------------------------------
-  // THE GRETZKY
-  // ---------------------------------------------------------------------------
-
-  describe('THE GRETZKY', () => {
-    it('triggers when deke + stickhandling + coin within 1.5 seconds', () => {
-      state.stickhandlingActive = true
-      detector.check(state, { type: 'deke_success', time: 5000 })
-
-      const result = detector.check(state, {
-        type: 'coin_collected',
-        time: 6000,
-        lane: 'center',
-      })
-      expect(result).toBe('THE GRETZKY')
-    })
-
-    it('triggers at exactly 1.5 second boundary', () => {
-      state.stickhandlingActive = true
-      detector.check(state, { type: 'deke_success', time: 5000 })
-
-      const result = detector.check(state, {
-        type: 'coin_collected',
-        time: 6500,
-        lane: 'center',
-      })
-      expect(result).toBe('THE GRETZKY')
-    })
-
-    it('does NOT trigger beyond 1.5 seconds', () => {
-      state.stickhandlingActive = true
-      detector.check(state, { type: 'deke_success', time: 5000 })
-
-      const result = detector.check(state, {
-        type: 'coin_collected',
-        time: 6501,
-        lane: 'center',
-      })
-      // Falls through to THE SNIPE check, but 1501ms > 1000ms so also null
-      expect(result).toBeNull()
-    })
-
-    it('takes priority over THE SNIPE (checked first)', () => {
-      // Both GRETZKY and SNIPE conditions are met (within 1s, stickhandling on)
-      state.stickhandlingActive = true
-      detector.check(state, { type: 'deke_success', time: 5000 })
-
-      const result = detector.check(state, {
-        type: 'coin_collected',
-        time: 5500,
-        lane: 'center',
-      })
-      // Should be GRETZKY, not SNIPE
-      expect(result).toBe('THE GRETZKY')
-    })
-
-    it('awards 100 bonus points', () => {
-      const scoreBefore = state.score
-      state.stickhandlingActive = true
-      detector.check(state, { type: 'deke_success', time: 5000 })
-      detector.check(state, {
-        type: 'coin_collected',
-        time: 5500,
-        lane: 'center',
-      })
-      expect(state.score).toBe(scoreBefore + 100)
-    })
-
-    it('does NOT trigger if stickhandling was inactive at deke time', () => {
-      // Stickhandling is off during deke
-      state.stickhandlingActive = false
-      detector.check(state, { type: 'deke_success', time: 5000 })
-
-      // Even if stickhandling turns on before the coin
-      state.stickhandlingActive = true
-      const result = detector.check(state, {
-        type: 'coin_collected',
-        time: 5500,
-        lane: 'center',
-      })
-      // Should fall through to THE SNIPE, not GRETZKY
-      expect(result).toBe('THE SNIPE')
-    })
   })
 
   // ---------------------------------------------------------------------------
@@ -300,68 +142,41 @@ describe('ComboDetector', () => {
   // ---------------------------------------------------------------------------
 
   describe('combo state effects', () => {
+    function coastToCoast(endTime = 12_000): void {
+      detector.check(state, { type: 'coin_collected', time: endTime - 2000, lane: 'left' })
+      detector.check(state, { type: 'coin_collected', time: endTime - 1000, lane: 'center' })
+      detector.check(state, { type: 'coin_collected', time: endTime, lane: 'right' })
+    }
+
     it('sets state.comboText with combo name and points', () => {
-      detector.check(state, { type: 'deke_success', time: 5000 })
-      detector.check(state, {
-        type: 'coin_collected',
-        time: 5500,
-        lane: 'center',
-      })
-      expect(state.comboText).toBe('THE SNIPE +50')
+      coastToCoast()
+      expect(state.comboText).toBe('COAST TO COAST +75')
     })
 
     it('sets state.comboTextUntil to event time + 2000ms', () => {
-      const eventTime = 5500
-      detector.check(state, { type: 'deke_success', time: 5000 })
-      detector.check(state, {
-        type: 'coin_collected',
-        time: eventTime,
-        lane: 'center',
-      })
-      expect(state.comboTextUntil).toBe(eventTime + 2000)
-    })
-
-    it('THE GRETZKY sets correct combo text', () => {
-      state.stickhandlingActive = true
-      detector.check(state, { type: 'deke_success', time: 5000 })
-      detector.check(state, {
-        type: 'coin_collected',
-        time: 5500,
-        lane: 'center',
-      })
-      expect(state.comboText).toBe('THE GRETZKY +100')
-    })
-
-    it('COAST TO COAST sets correct combo text', () => {
-      detector.check(state, {
-        type: 'coin_collected',
-        time: 10_000,
-        lane: 'left',
-      })
-      detector.check(state, {
-        type: 'coin_collected',
-        time: 11_000,
-        lane: 'center',
-      })
-      detector.check(state, {
-        type: 'coin_collected',
-        time: 12_000,
-        lane: 'right',
-      })
-      expect(state.comboText).toBe('COAST TO COAST +75')
+      coastToCoast(12_000)
+      expect(state.comboTextUntil).toBe(14_000)
     })
 
     it('combo points respect the state multiplier', () => {
       state.multiplier = 3
-      detector.check(state, { type: 'deke_success', time: 5000 })
-      detector.check(state, {
-        type: 'coin_collected',
-        time: 5500,
-        lane: 'center',
-      })
-      // 50 * 3 = 150
-      expect(state.score).toBe(150)
+      coastToCoast()
+      // 75 * 3 = 225
+      expect(state.score).toBe(225)
     })
+  })
+
+  // ---------------------------------------------------------------------------
+  // Coins in one lane
+  // ---------------------------------------------------------------------------
+
+  it('has no combo for coins collected one after another in a single lane', () => {
+    state.stickhandlingActive = true
+    for (const time of [5000, 5400, 5800, 6200]) {
+      expect(detector.check(state, { type: 'coin_collected', time, lane: 'center' })).toBeNull()
+    }
+    expect(state.score).toBe(0)
+    expect(state.comboText).toBe('')
   })
 
   // ---------------------------------------------------------------------------
@@ -369,18 +184,6 @@ describe('ComboDetector', () => {
   // ---------------------------------------------------------------------------
 
   describe('reset()', () => {
-    it('clears internal state so old dekes do not carry over', () => {
-      detector.check(state, { type: 'deke_success', time: 5000 })
-      detector.reset()
-
-      const result = detector.check(state, {
-        type: 'coin_collected',
-        time: 5500,
-        lane: 'center',
-      })
-      expect(result).toBeNull()
-    })
-
     it('clears lane coin history', () => {
       detector.check(state, {
         type: 'coin_collected',

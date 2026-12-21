@@ -12,21 +12,19 @@ describe('camera framing', () => {
   for (const [width, height] of [[1920, 1080], [2560, 1080], [1024, 768], [390, 844], [320, 568]]) {
     it(`keeps the playable lanes and player line on screen at ${width}×${height}`, () => {
       const aspect = width / height
-      for (const boost of [0, 1]) {
-        const lens = chaseCamera(aspect, 0, boost)
-        const camera = new THREE.PerspectiveCamera(lens.fov, aspect, .15, 320)
-        camera.position.set(0, lens.height, lens.behind)
-        camera.rotation.x = -lens.pitch
-        camera.updateMatrixWorld()
-        for (const x of [-13.2, 0, 13.2]) {
-          const point = new THREE.Vector3(x, 0, 0).project(camera)
-          expect(Math.abs(point.x)).toBeLessThan(1)
-          expect((1 - point.y) / 2).toBeCloseTo(PLAYER_Y, 5)
-        }
-        const far = new THREE.Vector3(0, 0, -60).project(camera)
-        expect(far.y).toBeGreaterThan(0)
-        expect(far.y).toBeLessThan(1)
+      const lens = chaseCamera(aspect)
+      const camera = new THREE.PerspectiveCamera(lens.fov, aspect, .15, 320)
+      camera.position.set(0, lens.height, lens.behind)
+      camera.rotation.x = -lens.pitch
+      camera.updateMatrixWorld()
+      for (const x of [-13.2, 0, 13.2]) {
+        const point = new THREE.Vector3(x, 0, 0).project(camera)
+        expect(Math.abs(point.x)).toBeLessThan(1)
+        expect((1 - point.y) / 2).toBeCloseTo(PLAYER_Y, 5)
       }
+      const far = new THREE.Vector3(0, 0, -60).project(camera)
+      expect(far.y).toBeGreaterThan(0)
+      expect(far.y).toBeLessThan(1)
     })
   }
 })
@@ -117,10 +115,9 @@ describe('presentation clock', () => {
     s.beginPlaying(3000)
     s.lastHitTime = 3000
     s.avatarX = .2
-    s.dekeInvincibleUntil = 4000
     for (let i = 0; i < 12; i++) motion.update(s, 16, true)
     expect(motion.distance).toBeGreaterThan(0)
-    expect(motion).toMatchObject({ boost: 0, shake: 0, follow: 0 })
+    expect(motion).toMatchObject({ shake: 0, follow: 0 })
   })
 
   it('returns to the normal lens at the drop and never scrolls behind countdown or menus', () => {
@@ -192,7 +189,7 @@ describe('puck wake', () => {
     for (let i = 1; i < 70; i++) {
       const x = i <= 15 ? -9 + i * 1.2 : Math.max(-9, 9 - (i - 15) * 1.2)
       path.advance(x, i * .2)
-      ribbon.write(path, x, i * .2, .9)
+      ribbon.write(path, x, i * .2)
       for (let j = 0; j < ribbon.geometry.drawRange.count; j += 3) {
         a.fromBufferAttribute(points, indices.getX(j))
         b.fromBufferAttribute(points, indices.getX(j + 1))

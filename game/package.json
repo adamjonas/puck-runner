@@ -6,12 +6,13 @@
   "scripts": {
     "dev": "vite",
     "build": "npm run check:shared-config && tsc && vite build",
-    "check:shared-config": "node scripts/generate-shared-swift-config.mjs --check",
+    "check:shared-config": "node scripts/generate-shared-config.mjs --check",
     "preview": "vite preview",
     "test": "vitest",
     "test:run": "vitest run",
     "test:penalty-tracker": "sh scripts/check-penalty-tracker.sh",
-    "generate:shared-config": "node scripts/generate-shared-swift-config.mjs"
+    "replay:tracking": "vite-node server/tracking-replay-cli.ts",
+    "generate:shared-config": "node scripts/generate-shared-config.mjs"
   },
   "dependencies": {
     "@fontsource/barlow": "^5.3.1",

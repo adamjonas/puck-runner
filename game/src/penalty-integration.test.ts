@@ -48,14 +48,27 @@ describe('penalty shot controls', () => {
     return s
   }
 
-  it('mirrors camera lanes for both cuts and keeps pull-back as the shot trigger', () => {
+  it('mirrors camera lanes for both cuts', () => {
     state.cameraFacingPlayer = true
     const s = startWithBall()
     expect(s.aim).toBe(1)
     sample(1300, 'right')
     expect(s.aim).toBe(-1)
-    sample(1350, 'right', true)
-    expect(s.shot?.targetX).toBeLessThan(0)
+  })
+
+  it('never shoots on a pull back: the puck waits for a beaten goalie or the clock', () => {
+    const s = startWithBall()
+    for (let now = 1300; now <= 2000; now += 50) {
+      sample(now, 'left', true)
+      runtime.update(now, 50)
+    }
+    expect(s.committed).toBe(-1)
+    expect(s.phase).toBe('approach')
+    expect(s.shot).toBeNull()
+    sample(2050, 'right', true)
+    runtime.update(2130, 80)
+    expect(s.shot?.goal).toBe(true)
+    expect(s.shot?.targetX).toBeGreaterThan(0)
   })
 
   it('follows a tracked stick reversal in 80ms while the goalie still has to commit', () => {
@@ -68,6 +81,7 @@ describe('penalty shot controls', () => {
     s.update(40)
     expect(s.puckX).toBeCloseTo(NET.carryX)
     expect(s.committed).toBe(0)
+    expect(s.shot).toBeNull()
   })
 
   it('takes left and right as direct cuts, ignores repeats, and exits cleanly', () => {
@@ -119,22 +133,21 @@ describe('penalty shot controls', () => {
     sample(1200, 'left')
     sample(1200 + 1000 / hz, 'center')
     expect(s.phase).toBe('ready')
-    sample(1250, 'right', true)
+    sample(1250, 'right')
     expect(s.phase).toBe('ready')
     sample(1300, 'center')
-    sample(1450, 'center')
-    for (let t = 0; t < 40; t += 1000 / hz) sample(1500 + t, 'right')
+    for (let t = 0; t < 40; t += 1000 / hz) sample(1350 + t, 'right')
     expect(s.aim).toBe(1)
-    sample(1550, 'left')
+    sample(1400, 'left')
     expect(s.aim).toBe(-1)
   })
 
-  it('requires a stable center, ignores intermediate centers, and consumes a pull only once', () => {
+  it('requires a stable center, ignores intermediate centers, and shoots once for the cut that beats the goalie', () => {
     state.startPenalty()
     const s = state.penalty!
     sample(1000, 'center')
     sample(1050, 'left')
-    sample(1150, 'right', true)
+    sample(1150, 'right')
     expect(s.phase).toBe('ready')
     sample(1200, 'center')
     sample(1350, 'center')
@@ -146,25 +159,26 @@ describe('penalty shot controls', () => {
     sample(2150, 'center')
     expect(s.aim).toBe(-1)
     sample(2200, 'right')
-    runtime.update(2300, 200)
     expect(s.open).toBe(true)
-    sample(2300, 'right', true)
-    sample(2350, 'right', true)
+    expect(s.shot).toBeNull()
+    runtime.update(2280, 80)
     expect(s.phase).toBe('flight')
+    sample(2300, 'left')
+    sample(2350, 'right')
     runtime.update(4650, 2300)
     expect(s.results).toEqual([true])
-    sample(4700, 'right', true)
+    sample(4700, 'right')
     sample(4800, 'left')
     expect(s.phase).toBe('ready')
     expect(s.centered).toBe(false)
   })
 
-  it.each(['weak', 'silent'])('freezes on %s tracking and requires stable recovery and a new pull', loss => {
+  it.each(['weak', 'silent'])('freezes on %s tracking and takes no cut or shot until tracking is stable again', loss => {
     const s = startWithBall()
     runtime.update(1250, 500)
     const timeLeft = s.remainingMs
     for (let now = 1500; now <= 2500; now += 100) {
-      if (loss === 'weak') sample(now, 'right', true, .4)
+      if (loss === 'weak') sample(now, 'right', false, .4)
       runtime.update(now, 100)
     }
     expect(state.screen).toBe('paused')
@@ -173,27 +187,41 @@ describe('penalty shot controls', () => {
     press(' ')
     expect(s.aim).toBe(-1)
     for (let now = 2600; now <= 5200; now += 100) {
-      sample(now, 'right', true)
+      sample(now, 'right')
       runtime.update(now, 100)
     }
     expect(state.screen).toBe('penalty')
     expect(s.remainingMs).toBe(timeLeft)
-    sample(5250, 'right', true)
+    expect(s.aim).toBe(-1)
+    expect(s.shot).toBeNull()
+    sample(5250, 'right')
+    expect(s.aim).toBe(1)
     expect(s.phase).toBe('approach')
-    sample(5300, 'right')
-    sample(5350, 'right', true)
+    runtime.update(5330, 80)
     expect(s.phase).toBe('flight')
-    runtime.update(7500, 400)
+    runtime.update(5730, 400)
     expect(s.results).toEqual([true])
   })
 
-  it('disarms a stale pull even if the first new packet precedes the next frame', () => {
+  it('holds a winning cut while the ball is hidden and shoots when it is seen again', () => {
     const s = startWithBall()
-    sample(1750, 'left', true)
-    expect(s.phase).toBe('approach')
-    sample(1800, 'left')
-    sample(1850, 'left', true)
-    expect(s.phase).toBe('flight')
+    for (let now = 1300; now <= 2000; now += 50) {
+      sample(now, 'left')
+      runtime.update(now, 50)
+    }
+    sample(2050, 'right')
+    runtime.update(2090, 40)
+    const timeLeft = s.remainingMs
+    // The cut blurs the ball for a few frames.
+    for (let now = 2100; now <= 2400; now += 50) {
+      sample(now, 'right', false, .2)
+      runtime.update(now, 50)
+    }
+    expect(s.shot).toBeNull()
+    expect(s.remainingMs).toBe(timeLeft)
+    sample(2450, 'right')
+    runtime.update(2490, 40)
+    expect(s.shot?.goal).toBe(true)
   })
 
   it.each(['left', 'right'] as const)('uses a fresh hold %s on the final screen', side => {
@@ -238,6 +266,46 @@ describe('penalty shot controls', () => {
     pressButton('left', 'click')
     expect(s.aim).toBe(1)
     pressButton('shoot', 'pointerdown')
+    expect(s.shot?.goal).toBe(true)
+  })
+
+  it('shows a ball player the two sides and no shoot button, and says the cut takes the shot', () => {
+    const root = document.createElement('div')
+    const overlay = new PenaltyOverlay(root)
+    const el = (name: string) => root.querySelector<HTMLElement>('.ps-' + name)!
+    const render = (now: number) => {
+      state.syncTime(now)
+      overlay.update(state, null)
+    }
+    state.startPenalty()
+    const s = state.penalty!
+    render(900)
+    expect(el('shoot').hidden).toBe(false)
+    expect(el('message').textContent).toBe('Pick a side, cut back, then shoot')
+
+    sample(1000, 'center')
+    render(1000)
+    expect(root.querySelector('.penalty')!.classList.contains('with-ball')).toBe(true)
+    expect(el('shoot').hidden).toBe(true)
+    expect(el('message').textContent).toBe('Center the ball to get ready')
+    sample(1150, 'center')
+    render(1150)
+    expect(el('message').textContent).toBe('Move to one side, wait for the goalie to lean, then cut back to shoot')
+    expect(root.textContent).not.toMatch(/pull/i)
+
+    sample(1200, 'left')
+    sample(1250, 'left')
+    for (let now = 1300; now <= 2000; now += 50) {
+      sample(now, 'left')
+      runtime.update(now, 50)
+    }
+    render(2000)
+    expect(el('message').textContent).toBe('Cut right!')
+    sample(2050, 'right')
+    runtime.update(2060, 10)
+    render(2060)
+    expect(el('message').textContent).toBe('Open!')
+    runtime.update(2130, 70)
     expect(s.shot?.goal).toBe(true)
   })
 

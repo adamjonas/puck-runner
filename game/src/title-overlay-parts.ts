@@ -8,11 +8,14 @@ export const titleMarkup = `
       <img src="/art/breakaway.webp" width="1672" height="941" fetchpriority="high" alt="">
       <i class="floodlight"></i><i class="floodlight right-lamp"></i>
       <i class="visor-shine"></i><div class="ice-spray"></div>
+      <img class="cover-penalty" src="/art/last-line.webp" width="1672" height="941" decoding="async" fetchpriority="low" alt="">
+      <img class="cover-rush" src="/art/rush.webp" width="1672" height="941" decoding="async" fetchpriority="low" alt="">
+      <img class="cover-handles" src="/art/edgework.webp" width="1672" height="941" decoding="async" fetchpriority="low" alt="">
     </div>
   </div>
   <header class="menu-bar">
     <div class="best">${icon('trophy')}<span>High score</span><strong>0</strong></div>
-    <button class="utility audio" aria-label="Mute sound" title="Mute sound">${icon('sound')}</button>
+    <button class="utility audio"></button>
     <button class="utility settings" aria-label="Controls and settings" title="Controls and settings">${icon('settings')}</button>
   </header>
   <main class="menu-main">
@@ -21,8 +24,12 @@ export const titleMarkup = `
       <span class="eyebrow">Choose your skater</span>
       <span class="hairline"></span>
       <span class="current-player"></span>
+      <button class="utility add-skater" aria-label="Add or remove players" title="Add or remove players">${icon('plus')}</button>
     </div>
-    <div class="skaters" role="group" aria-label="Choose your skater"></div>
+    <div class="skater-row">
+      <div class="skaters" role="group" aria-label="Choose your skater"></div>
+      <button class="secondary page-link" hidden><span></span>${icon('arrow')}</button>
+    </div>
     <div class="game-modes">
       <button class="action start-run" aria-label="Start run" aria-keyshortcuts="Space Enter">
         ${icon('play')} Start Run <kbd>Space</kbd>
@@ -34,16 +41,17 @@ export const titleMarkup = `
         ${icon('handles')} Stickhandle <kbd>H</kbd>
         <span class="stickhandle-hint" id="handles-hint">Connect iPhone to play</span>
       </button>
+      <button class="action start-rush" aria-label="Defender Rush" aria-keyshortcuts="R">
+        ${icon('shield')} Defender Rush <kbd>R</kbd>
+      </button>
     </div>
     <div class="menu-actions">
-      <button class="secondary practice">${icon('practice')}Practice</button>
       <button class="secondary check-tracking">${icon('track')}Check tracking</button>
     </div>
   </main>
   <footer class="menu-foot">
     <span class="connection">${icon('keyboard')}Keyboard</span>
     <span class="control"><kbd>←</kbd><kbd>→</kbd>Move</span>
-    <span class="control"><kbd>↓</kbd>Deke</span>
     <span class="control simulate-touches"><kbd>S</kbd>Simulate touches</span>
   </footer>
   <dialog class="sheet options" aria-labelledby="settings-heading">
@@ -51,19 +59,25 @@ export const titleMarkup = `
     <h2 id="settings-heading">Game settings</h2>
     <button class="toggle" role="switch"><span>Reduced effects</span><i></i></button>
     <p>Turn off camera movement, ice spray and extra animation.</p>
+    <h3>Saved stats</h3>
+    <div class="reset-stats"></div>
+    <p>Clears the high score, runs played, best combo and the Penalty Shot, Stickhandle and Defender Rush bests. This cannot be undone.</p>
+    <p class="reset-status" role="status"></p>
     <h3>How to play</h3>
     <p>Dodge obstacles and collect coins. Use a keyboard or track a real ball with the iPhone app.</p>
     <dl>
       <div><dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Move the ball left or right to switch lanes.</dd></div>
-      <div><dt><kbd>↓</kbd></dt><dd>Pull back to deke after 60 seconds of play.</dd></div>
       <div><dt><kbd>S</kbd></dt><dd>Each touch inside a lane earns one point. With a keyboard, press S to toggle simulated touches.</dd></div>
     </dl>
     <h3>Penalty shot</h3>
     <p>Score three of five to win. Move to one side until the goalie leans, then cut across and shoot while the far side is open.</p>
     <dl>
-      <div><dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Cut left or right. With a ball, start in the center.</dd></div>
-      <div><dt><kbd>Space</kbd></dt><dd>Shoot or pull the ball back. The puck fires automatically when the clock runs out.</dd></div>
+      <div><dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Cut left or right. With a ball, start in the center; the cut that beats the goalie takes the shot.</dd></div>
+      <div><dt><kbd>Space</kbd></dt><dd>Shoot, when playing with keys or buttons. The puck fires automatically when the clock runs out.</dd></div>
     </dl>
+    <h3>Defender Rush</h3>
+    <p>Press R to face 12 waves. In the first six, dodge out of red or stickhandle in gold to draw the defender away. Leaving gold early resets your count. In the last six, move to the one green zone before the defenders arrive.</p>
+    <p>Connect the phone before starting, or practice with the arrow keys and tap S for each reversal.</p>
     <h3>Stickhandle</h3>
     <p>Connect your iPhone and press H. Move the ball between the left and right zones for 60 seconds. Reach either side to start, then cross to the other side for one count. The clock stops if tracking drops.</p>
   </dialog>

@@ -85,7 +85,7 @@ describe('Stickhandle controls and timing', () => {
     send(3050, 'right', { raw: { x: .63, y: .2 }, deke: true })
     runtime.update(3060, 60)
     expect([run.count, state.rawX, state.rawY]).toEqual([1, .63, .2])
-    expect([state.pendingTouches, state.score, state.dekeActive]).toEqual([0, 0, false])
+    expect([state.pendingTouches, state.score]).toEqual([0, 0])
     expect(state.lane).toBe('center')
     expect(scoring.update).not.toHaveBeenCalled()
     expect(tutorial.update).not.toHaveBeenCalled()
@@ -93,10 +93,8 @@ describe('Stickhandle controls and timing', () => {
     expect(state.coins).toEqual([])
   })
 
-  it.each([
-    { confidence: .14 },
-    { confidence: 0, trackingPause: 'marking' as const, cameraConfidence: .99 },
-  ])('freezes on %j and forgets the side even for a sub-frame interruption', loss => {
+  it('freezes on a phone setup pause and forgets the side even for a sub-frame interruption', () => {
+    const loss = { confidence: 0, trackingPause: 'marking' as const, cameraConfidence: .99 }
     const run = start()
     send(3010, 'left')
     send(3020, 'center', loss)
@@ -111,6 +109,78 @@ describe('Stickhandle controls and timing', () => {
     expect(run.count).toBe(0)
     send(3260, 'right')
     expect(run.count).toBe(1)
+  })
+
+  it('stops the clock for a one-frame blink but keeps the side, then forgets it when the ball stays hidden', () => {
+    const run = start()
+    send(3010, 'left')
+    runtime.update(3012, 12)
+    send(3020, 'center', { confidence: .14 })
+    runtime.update(3028, 16)
+    expect([run.elapsed, run.side]).toEqual([12, -1])
+    send(3030, 'right')
+    expect(run.count).toBe(1)
+    runtime.update(3044, 16)
+    expect(run.elapsed).toBe(28)
+    // Hidden for good: three frames, then silence.
+    for (const t of [3050, 3060, 3070]) send(t, 'right', { confidence: .14 })
+    expect(run.side).toBe(0)
+    runtime.update(3240, 170)
+    expect(run.elapsed).toBe(28)
+    send(3250, 'left')
+    expect(run.count).toBe(1)
+    send(3260, 'right')
+    expect(run.count).toBe(2)
+  })
+
+  it('keeps the two-frame blink window even with a steady 40 ms camera delay', () => {
+    const run = start()
+    const receive = (time: number, lane: Lane, confidence: number) => {
+      input['receiveTrackingInput'](packet(lane, {
+        confidence,
+        debugTiming: { frameId: time, captureTs: time, detectDoneTs: time + 30, sendTs: time + 40 },
+      }), time + 40)
+      runtime.update(time + 41, 16)
+    }
+    receive(3010, 'left', .9)
+    receive(3026, 'left', 0)
+    receive(3043, 'left', 0)
+    receive(3060, 'right', .9)
+    expect(run.count).toBe(1)
+  })
+
+  it('forgets the side when a blink is followed by silence, even before the next frame arrives', () => {
+    const run = start()
+    send(3010, 'left')
+    send(3020, 'left', { confidence: 0 })
+    runtime.update(3060, 40)
+    expect(run.side).toBe(-1)
+    runtime.update(3080, 20)
+    expect(run.side).toBe(0)
+  })
+
+  it('counts crossings the phone made during a short Wi-Fi stall, and none from a long one', () => {
+    const crossings = (zoneCrossings: number) => ({
+      stickhandling: { active: true, cooldown: false, frequency: 4, amplitude: .15, touches: 991, zoneCrossings },
+    })
+    const run = start()
+    send(3010, 'left', crossings(300))
+    expect(run.count).toBe(0)
+    send(3026, 'right', crossings(301))
+    // 150 ms without a frame: the ball went left and right again.
+    send(3176, 'right', crossings(303))
+    expect(run.count).toBe(3)
+    // 400 ms without a frame freezes the clock, so that stretch earns nothing.
+    send(3576, 'left', crossings(306))
+    expect(run.count).toBe(3)
+    send(3592, 'right', crossings(307))
+    expect(run.count).toBe(4)
+    // A phone pause is the same: the total moves on, the count does not.
+    send(3608, 'right', { ...crossings(307), confidence: 0, trackingPause: 'moving', cameraConfidence: .9 })
+    send(3624, 'left', crossings(309))
+    expect(run.count).toBe(4)
+    send(3640, 'right', crossings(310))
+    expect(run.count).toBe(5)
   })
 
   it('freezes immediately on disconnect without counting the next side', () => {

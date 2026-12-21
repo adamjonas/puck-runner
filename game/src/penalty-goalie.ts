@@ -1,35 +1,67 @@
 import * as THREE from 'three'
+import { faceTextures, goalieHead } from './face-library'
+import { faceOutline, FacePlate, type FaceShape } from './face-plate'
 import { HockeyModel } from './hockey-model'
+import { saveKick } from './penalty-motion'
 import { NET, smoothStep, type PenaltySeries } from './penalty-series'
 import { groundPlane, shadowTexture } from './rink-art'
 
 const WHITE = 0xf3f8ff, SILVER = 0xaabed2, ICE = 0x58ddff
 const RED = 0xf33b0a, RUST = 0xa51a0c, NAVY = 0x091e3c, BLACK = 0x030b16
 
-function mask(): HockeyModel {
+/** With photos in game/faces/ the cage comes off the mask and a face goes in its place. */
+const FACES = faceTextures.length > 0
+const FACE: FaceShape = { width: .86, height: .96, bulge: .3, y: -.1, z: .46 }
+/**
+ * A picture called goalie is a whole head, mask and all. It covers the front of
+ * a plain shell. The picture is square, and the head with the room left round
+ * it takes up this much of the width.
+ */
+const HEAD_STRIP = .686
+const OWN_HEAD: FaceShape = { width: 2.16 * HEAD_STRIP, height: 2.16, bulge: .7, y: -.05, z: .05 }
+/** A bigger head, so the face can be told from the couch. */
+const HEAD = goalieHead ? 1.25 : FACES ? 1.35 : 1
+/** A picture of a head is flat. It glances after the puck, and never turns edge on. */
+const TURN = goalieHead ? .45 : 1
+
+function shell(): HockeyModel {
+  return new HockeyModel().oval(WHITE, 1.16, 1.26, 1.14, 0, 0, 0).oval(WHITE, 1.19, 1.06, 1.22, 0, .135, .015)
+}
+
+function mask(open: boolean): HockeyModel {
   const helmet = new HockeyModel()
     .oval(NAVY, 1.16, 1.26, 1.14, 0, 0, 0)
     .oval(WHITE, 1.19, 1.06, 1.22, 0, .135, .015)
-    .oval(NAVY, 1.09, .79, .77, 0, -.065, .295)
     .block(WHITE, .71, .44, .6, 0, -.46, .27, .15)
     .block(WHITE, .58, .25, .23, 0, -.5, .53, .09)
-    .block(NAVY, .11, .6, .1, 0, .392, .57, .04)
-    .block(RED, .047, .56, .13, 0, .385, .572, .02)
-    .block(BLACK, .87, .33, .22, 0, .022, .587, .1)
+  if (open) helmet.bend(SILVER, .045, ...faceOutline(FACE))
+  else {
+    helmet.oval(NAVY, 1.09, .79, .77, 0, -.065, .295)
+      .block(NAVY, .11, .6, .1, 0, .392, .57, .04)
+      .block(RED, .047, .56, .13, 0, .385, .572, .02)
+      .block(BLACK, .87, .33, .22, 0, .022, .587, .1)
+  }
   for (const sign of [-1, 1]) {
     helmet
       .block(RED, .117, .393, .12, sign * .358, .39, .45, .04, -sign * .42)
       .oval(NAVY, .084, .13, .065, sign * .204, .42, .525, -sign * .45)
-      .block(WHITE, .274, .066, .04, sign * .205, .005, .705, .02, sign * .2)
-      .oval(ICE, .104, .095, .045, sign * .167, -.002, .742)
+      .oval(BLACK, .056, .099, .04, sign * .064, -.516, .646)
       .block(RED, .086, .185, .068, sign * .182, -.517, .639, .014, -sign * .45)
       .block(WHITE, .18, .7, .29, sign * .476, -.073, .35, .08, -sign * .29)
+    if (open) continue
+    helmet
+      .rod(NAVY, .022, [sign * .112, .222, .608], [sign * .196, .54, .415], 6)
+      .oval(NAVY, .063, .082, .04, sign * .30, .30, .54)
+      .block(WHITE, .274, .066, .04, sign * .205, .005, .705, .02, sign * .2)
+      .oval(ICE, .104, .095, .045, sign * .167, -.002, .742)
       .rod(SILVER, .032, [sign * .5, .19, .6], [sign * .31, -.362, .665])
       .rod(WHITE, .016, [sign * .392, .17, .68], [sign * .227, -.342, .739])
       .rod(SILVER, .019, [sign * .075, .18, .77], [sign * .132, -.36, .76])
   }
-  for (const [y, width] of [[.19, .52], [-.12, .42], [-.24, .37], [-.36, .31]]) {
-    helmet.bend(WHITE, .021, [-width, y, .615], [0, y - .024, .8], [width, y, .615])
+  if (!open) {
+    for (const [y, width] of [[.19, .52], [-.12, .42], [-.24, .37], [-.36, .31]]) {
+      helmet.bend(WHITE, .021, [-width, y, .615], [0, y - .024, .8], [width, y, .615])
+    }
   }
   return helmet
 }
@@ -45,12 +77,15 @@ function jersey(): HockeyModel {
     .oval(NAVY, 1.19, .52, 1.04, 0, 2.03, .08)
     .patch(WHITE, .579, [-.56, 1.92], [0, 1.45], [.56, 1.92])
     .patch(NAVY, .582, [-.45, 1.93], [0, 1.535], [.45, 1.93])
-    .patch(NAVY, .583, [-.47, 1.29], [0, 1.45], [.47, 1.29], [.4, .882], [0, .639], [-.4, .882])
+    .patch(WHITE, .583, [-.53, 1.325], [0, 1.496], [.53, 1.325], [.45, .854], [0, .58], [-.45, .854])
+    .patch(NAVY, .59, [-.47, 1.29], [0, 1.45], [.47, 1.29], [.4, .882], [0, .639], [-.4, .882])
   for (const y of [1.165, .958]) {
-    torso.patch(WHITE, .595, [-.33, y], [0, y + .13], [.33, y], [.33, y - .13], [0, y], [-.33, y - .13])
+    torso.patch(y > 1 ? WHITE : ICE, .595, [-.33, y], [0, y + .13], [.33, y], [.33, y - .13], [0, y], [-.33, y - .13])
   }
   for (const side of [-1, 1]) {
-    torso.oval(NAVY, .96, .555, 1.13, side * .848, 1.885, -.015, side * -.213)
+    torso.rod(WHITE, .022, [side * .148, 1.77, .611], [-side * .109, 1.6, .61], 6)
+      .patch(WHITE, .54, [side * .65, 1.76], [side * 1.18, 1.9], [side * 1.12, 1.777], [side * .74, 1.69])
+      .oval(NAVY, .96, .555, 1.13, side * .848, 1.885, -.015, side * -.213)
       .patch(RUST, .575, [side * .84, 1.51], [side * .755, .78], [side * .514, 1.08])
       .patch(RUST, .575, [side * .84, 1], [side * .8, .565], [side * .515, .634])
       .patch(0xff6117, .573, [side * .125, 1.443], [side * .78, 1.66], [side * .66, 1.543])
@@ -88,7 +123,14 @@ function legPad(sign: number): HockeyModel {
     .patch(NAVY, .312, [-.34 * sign, .29], [.36 * sign, -.19], [.36 * sign, -.542], [-.34 * sign, -.053])
     .patch(RED, .314, [-.34 * sign, -.14], [.36 * sign, -.62], [.36 * sign, -.77], [-.34 * sign, -.29])
     .block(NAVY, .795, .082, .08, 0, -.988, .522, .027)
-  for (const x of [-.16, 0, .16]) part.block(WHITE, .14, .25, .05, x, .805, .331, .02)
+    .block(SILVER, .115, 1.968, .144, .397 * sign, .172, .256, .049)
+    .block(WHITE, .098, 1.902, .13, .399 * sign, .175, .302, .044)
+    .block(RED, .747, .052, .052, 0, -.889, .533, .014)
+    .patch(NAVY, .34, [-.31, .89], [.27, .89], [.13, .72], [-.31, .72])
+  for (let i = 0; i < 3; i++) {
+    part.block(WHITE, .048, .131, .017, -.212 + i * .106, .805, .352, 0, -.48)
+    part.block(SILVER, .099, .024, .021, .392 * sign, .3 - i * .407, .368)
+  }
   return part
 }
 
@@ -99,6 +141,8 @@ function blocker(): HockeyModel {
     .block(WHITE, .974, 1.275, .178, 0, -.01, .317, .077)
     .patch(NAVY, .41, [-.42, .23], [.41, -.307], [.41, -.561], [-.42, -.017])
     .patch(RED, .412, [-.42, .436], [.41, -.103], [.41, -.246], [-.42, .31])
+    .block(SILVER, .061, 1.153, .077, -.438, -.019, .377, .024)
+    .block(WHITE, .053, 1.142, .09, .409, -.019, .395, .021)
     .block(NAVY, .778, .09, .052, 0, .518, .394, .025)
 }
 
@@ -119,6 +163,11 @@ function catcher(): HockeyModel {
         [.119 + i * (a + length), .249 - a + length, .437], 5)
     }
   }
+  // Cord binding along the lip of the catch pocket.
+  for (let i = 0; i < 12; i++) {
+    const a = i * .24 - .84
+    glove.block(NAVY, .036, .188, .044, .119 + Math.cos(a) * .542, .224 + Math.sin(a) * .535, .378, .01, a - Math.PI / 2)
+  }
   return glove
 }
 
@@ -137,7 +186,8 @@ export class PenaltyGoalie {
   private readonly cloth = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .8 })
   private readonly gear = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .44, metalness: .1 })
   private readonly chest = jersey().build(this.root, this.cloth)
-  private readonly head = mask().build(this.root, this.gear)
+  private readonly head = (goalieHead ? shell() : mask(FACES)).build(this.root, this.gear)
+  private readonly face = goalieHead ? new FacePlate(this.head, OWN_HEAD) : FACES ? new FacePlate(this.head, FACE) : null
   private readonly sides = [-1, 1].map(sign => ({
     sign,
     shoulder: new THREE.Vector3(), elbow: new THREE.Vector3(), wrist: new THREE.Vector3(),
@@ -168,6 +218,14 @@ export class PenaltyGoalie {
     parent.add(this.root)
   }
 
+  /** The photo this goalie has for a face, if there are photos. */
+  get wearing(): THREE.Texture | null { return this.face?.face ?? null }
+
+  /** A new face for a new series. A goalie with a head of their own keeps it. */
+  wear(face: THREE.Texture | null): void {
+    this.face?.show(goalieHead ?? face)
+  }
+
   update(series: PenaltySeries, reduced: boolean, puckX: number): void {
     const down = series.crouch
     const reset = series.resetProgress
@@ -178,19 +236,25 @@ export class PenaltyGoalie {
     const save = series.phase === 'result' && shot && !shot.goal
     const beaten = series.phase === 'result' && shot?.goal
     const t = reduced ? 0 : series.time
-    const breath = .04 * Math.sin(t * .0046) * (1 - down)
+    const kick = save && !reduced ? saveKick(series.phaseMs) : 0
+    const glance = beaten ? smoothStep((series.phaseMs - 80) / 340) : 0
+    const breath = .056 * Math.sin(t * .0046) * (1 - down)
+    const shift = .115 * Math.sin(t * .0035) * (1 - down)
     const hips = 1.91 - .985 * down + breath
     const follow = shot ? Math.sign(shot.targetX) * reaching : 0
 
     this.root.position.set(series.goalieX, 0, NET.goalieZ)
-    this.chest.position.set(.18 * lean, hips, -.028)
+    this.chest.position.set(.18 * lean + shift, hips, -.028 - .092 * kick)
+    this.chest.rotation.y = .06 * lean + .14 * follow * glance
     this.chest.rotation.z = -.108 * lean - follow * .052
-    this.chest.rotation.x = .065 + .12 * down
-    this.head.position.set(lean * .375 + .11 * follow, hips + 2.79 - .107 * down, .335 + .244 * down)
+    this.chest.rotation.x = .065 + .12 * down - .065 * kick
+    this.head.position.set(lean * .375 + .11 * follow + shift, hips + 2.79 - .107 * down + .45 * (HEAD - 1),
+      .335 + .244 * down - .161 * kick)
+    this.head.scale.setScalar(HEAD)
     const gaze = (puckX * (1 - reset) - series.goalieX) * .096
-    this.head.rotation.y = beaten ? THREE.MathUtils.lerp(gaze, .84 * follow, smoothStep(series.phaseMs / 360)) : gaze
+    this.head.rotation.y = TURN * THREE.MathUtils.lerp(gaze, 1.04 * follow, glance)
     this.head.rotation.z = -.15 * lean
-    this.head.rotation.x = .089 + (save ? .24 : 0) * (1 - reset) + (beaten ? .2 : 0) * (1 - reset)
+    this.head.rotation.x = .089 + .18 * (1 - reset) * (save ? smoothStep(series.phaseMs / 148) : glance) - .08 * kick
     this.shadow.scale.x = 1 + .16 * down
 
     for (const side of this.sides) {
@@ -209,22 +273,26 @@ export class PenaltyGoalie {
       pants.rotation.z = sign * (.287 + .58 * down)
 
       const catching = sign > 0
-      const extend = Math.max(0, follow * sign) * (beaten ? .6 : 1)
-      shoulder.set(sign * 1.014 + .33 * lean, hips + 1.76 - .12 * sign * lean, .062)
-      elbow.set(sign * (1.462 + .222 * extend) + .254 * lean, hips + 1.018, .24)
-      wrist.set(sign * (1.747 + .355 * extend) + .21 * lean, hips + (catching ? 1.005 : .579) + breath, .773)
+      const extend = Math.max(0, follow * sign) * (1 - .45 * glance)
+      const ready = reduced ? 0 : Math.sin(t * .0052 + sign) * (1 - down)
+      shoulder.set(sign * 1.014 + .33 * lean + shift, hips + 1.76 - .12 * sign * lean, .062)
+      elbow.set(sign * (1.462 + .222 * extend) + .254 * lean + shift, hips + 1.018, .24 - .14 * kick)
+      wrist.set(sign * (1.747 + .355 * extend) + .21 * lean + shift,
+        hips + (catching ? 1.005 : .579) + breath + .106 * ready, .773 - .055 * kick)
       if (shot) {
         const delta = shot.contactX - shot.finalGoalieX
         if (sign * delta > .52 && shot.goal === false) {
           wrist.x += (delta - wrist.x) * reaching
           wrist.y += (NET.targetY - wrist.y) * reaching
+          wrist.z -= .31 * kick
         }
       }
       joint(upper, shoulder, elbow)
       joint(lower, elbow, wrist)
       hand.position.copy(wrist)
       hand.rotation.z = catching ? -.37 + .18 * extend : -.26 - .12 * down
-      hand.rotation.y = -.17 * sign
+      hand.rotation.y = -.17 * sign + .105 * ready - .23 * sign * kick
+      hand.rotation.x = .14 * extend - .25 * kick
       if (!catching) {
         this.blade.position.set(-.855 + lean * .18, .165, 1.15)
         joint(this.stick, this.blade.position, wrist)

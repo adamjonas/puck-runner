@@ -1,0 +1,101 @@
+.rush {
+  position: absolute; inset: 0; font-size: clamp(12px, min(1.55vw, 2.35vh), 36px);
+  --rush-panel: linear-gradient(140deg, #0a2948f7, #021530f5);
+}
+.rush button { pointer-events: auto; }
+.rush-play {
+  position: absolute; inset: 0; overflow: hidden; display: flex; align-items: center; flex-direction: column;
+  background: linear-gradient(180deg,#00102eca,transparent 32%,transparent 78%,#00132692);
+}
+.rush-play header { position: absolute; inset: 2.8vh auto auto 2.7vw; display: flex; gap: .8em; align-items: center; }
+.rush-play header strong {
+  display: block; font: italic 800 1.5em/1 var(--display); text-transform: uppercase;
+  max-width: 18vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.rush-board, .rush-call, .rush-zone, .rush-intro p {
+  position: relative; isolation: isolate; text-align: center; padding: .53em 1em;
+}
+.rush-board::before, .rush-call::before, .rush-zone::before, .rush-intro p::before {
+  content: ''; position: absolute; inset: 0; z-index: -1; transform: skew(-8deg);
+  background: var(--rush-panel); border: 1px solid #7bb2db; border-radius: .26em;
+  box-shadow: 0 .2em .7em #00122266, inset 0 1px #fff2;
+}
+.rush-board {
+  margin: 2.6vh 0 .6em; display: flex; justify-content: space-between; align-items: center;
+  gap: 1.3em; font: italic 800 1.1em/1 var(--display); text-transform: uppercase;
+}
+.rush-board strong { display: inline-block; margin-left: .16em; color: var(--cyan); }
+.rush-board .rush-score { min-width: 1.2em; color: #50f9ac; }
+.rush-marks { display: flex; gap: .2em; transform: skew(-8deg); }
+.rush-marks i { width: .72em; height: .68em; background: #36577a; }
+.rush-marks .clear { background: #51f8a6; }
+.rush-marks .miss { background: #ff5156; }
+.rush-marks .now { box-shadow: inset 0 0 0 .1em var(--cyan); background: #107795; }
+.rush-call { --signal: var(--cyan); padding: .38em 1.6em .65em; min-width: 21em; max-width: 90vw; }
+.rush-call::before { border-color: var(--signal); }
+.rush-call[data-tone=green] { --signal: #54ffb4; }
+.rush-call[data-tone=red] { --signal: #ff6666; }
+.rush-call[data-tone=gold] { --signal: var(--gold); }
+.rush-call strong, .rush-zone { display: block; font: italic 800 2.12em/1.04 var(--display); text-transform: uppercase; color: var(--signal); }
+.rush-call span { display: block; margin-top: .19em; font-size: .93em; font-weight: 650; }
+.rush-meter { position: absolute; inset: auto 0 0; height: .24em; background: #345476; transform: skew(-8deg) translateX(-.28em); }
+.rush-meter i { display: block; background: var(--signal); height: 100%; transform-origin: left; }
+.rush-intro { position: absolute; top: 33%; width: 80%; text-align: center; }
+.rush-intro p { display: inline-block; font-weight: 700; color: var(--frost); }
+.rush-intro p:empty { display: none; }
+.rush-intro strong {
+  display: block; font: italic 800 8em/1 var(--display); color: white;
+  text-shadow: 0 .05em #0688b6, 0 .08em #02294b, 0 0 .24em #0671aa;
+}
+.rush-zone, .rush-keys { position: absolute; bottom: 4vh; }
+.rush-zone { font-size: 1.23em; color: var(--frost); }
+.rush-zone b { display: inline-block; margin-left: .65em; color: var(--gold); letter-spacing: .14em; font: 800 .88em/1 var(--text); }
+.rush-keys { display: flex; gap: 1.1em; width: min(29em, 76vw); justify-content: center; }
+.rush-keys button { font-size: 1.17em; min-height: 2.58em; flex: 1; white-space: nowrap; }
+.rush-keys .action { flex: 1.65; }
+.rush-handle:disabled { opacity: .95; filter: none; color: #bad1e5; text-shadow: none; }
+.rush-handle:disabled::before { background: #081d37; border-color: #6585a1; box-shadow: none; }
+.rush-keys kbd { font-size: .55em; }
+.rush-final {
+  position: absolute; inset: 0; display: grid; overflow: auto; isolation: isolate; pointer-events: auto;
+  background: linear-gradient(90deg,#021029f7,#031127dc 33%,transparent 64%),
+    url('/art/rush.webp') 62% center / cover no-repeat, var(--ink);
+  animation: whistle .42s ease-out;
+}
+.rush-final article { position: relative; margin: auto 0 auto max(7vw, 50vw - 35em); width: min(40vw, 25em); padding: 2em 0; }
+.rush-final .eyebrow { display: flex; align-items: center; gap: .5em; color: var(--cyan); }
+.rush-final .eyebrow .icon { width: 1.8em; height: 1.8em; }
+.rush-final h2 { font: italic 800 4.72em/1.14 var(--display); text-transform: uppercase; text-shadow: 0 .04em #224f7d; }
+.rush-total { font: italic 800 2.2em/1 var(--display); text-transform: uppercase; }
+.rush-total strong { font-size: 2.42em; color: var(--gold); text-shadow: 0 .05em #ac420c; }
+.rush-breakdown { margin-top: 1em; font-weight: 700; }
+.rush-best { margin: .42em 0; color: var(--frost); overflow-wrap: anywhere; }
+.rush-center { height: 1.3em; margin-top: 1em; text-align: center; color: var(--cyan); font-size: .9em; }
+.rush-final:not(.has-tracker) .gesture { display: none; }
+.rush-replay i { transform-origin: left; background: var(--gold); }
+@media (max-width: 790px), (max-aspect-ratio: 5/4) {
+  .rush-play header > div { display: none; }
+  .rush-board { font-size: 1em; gap: .65em; }
+}
+@media (max-width: 510px) {
+  .rush-board { margin: 3vh 0 1.8em; }
+  .rush-marks { position: absolute; top: 115%; left: 50%; transform: translateX(-50%) skew(-8deg); }
+  .rush-marks i { width: .9em; }
+  .rush-keys { margin-left: 11vw; gap: .65em; }
+  .rush-keys kbd { display: none; }
+}
+@media (max-height: 490px) and (orientation: landscape) {
+  .rush-board { align-self: flex-end; margin-right: 2vw; gap: .62em; font-size: .92em; }
+  .rush-marks { position: absolute; top: 115%; left: 50%; transform: translateX(-50%) skew(-8deg); }
+  .rush-play header > div { display: none; }
+  .rush-call { position: absolute; top: 2vh; font-size: .85em; }
+  .rush-final article { padding: 1em 0; }
+}
+@media (max-aspect-ratio: 1/1) {
+  .rush-final {
+    background: linear-gradient(0deg, var(--ink) 39%, #031127e0 53%, transparent 76%),
+      url('/art/rush.webp') 80% top / auto 56% no-repeat, var(--ink);
+  }
+  .rush-final article { margin: auto auto 0; width: min(87vw, 26em); text-align: center; padding-bottom: 4em; }
+  .rush-final .eyebrow { justify-content: center; }
+}

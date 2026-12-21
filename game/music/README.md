@@ -1,0 +1,5 @@
+# Game music
+
+Put your own song files in this folder (`.mp3`, `.m4a`, `.aac`, `.ogg`, `.wav` or `.flac`) and reload the game. The game is silent until you press the sound button. It is at the top of the title screen and of each skater's page, and in the bottom-left corner of every other screen. Sound then stays on, the next time the game is opened too, until you press that button again. While it is on, the songs play on the menus, the player pages and during every mode. The files stay on this computer; git ignores everything here except this note.
+
+Everything shares one rotation: a song plays through to its end, whatever screen you are on, and then the next one starts. The order is reshuffled each time the game is opened. Turning the sound off stops the song where it is, along with the game's sound effects, and turning it on again carries on from there. If the sound was left on, a newly opened game starts the music at the first key press or click, because browsers allow no sound before that. The music drops low on the tracking screens.

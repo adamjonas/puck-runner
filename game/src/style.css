@@ -10,6 +10,7 @@
   --cyan: #45e9ff;
   --fire: #ff5b20;
   --gold: #ffcd46;
+  --sound-size: clamp(38px, 5.4vmin, 76px);
   --display: 'Barlow Condensed', Impact, sans-serif;
   --text: Barlow, system-ui, sans-serif;
   color-scheme: dark;
@@ -74,6 +75,12 @@ kbd {
 .utility {
   width: 2.15em; height: 2.15em; border-radius: .24em;
   font-size: 1.2em;
+}
+/* The sound switch, in the same corner of every screen but the menu. */
+.sound-corner {
+  position: absolute; left: max(12px, 2.4vmin); bottom: max(12px, 2.4vmin); z-index: 2;
+  width: var(--sound-size); height: var(--sound-size); font-size: calc(var(--sound-size) / 2.15);
+  pointer-events: auto;
 }
 @media (hover: hover) {
   .action:hover, .secondary:hover, .utility:hover { transform: translateY(-2px); filter: brightness(1.14); }

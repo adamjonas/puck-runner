@@ -1,29 +1,40 @@
 import * as THREE from 'three'
 import { createPuckBody } from './avatar-view'
+import { CutWake } from './cut-wake'
 import { HockeyGoal } from './hockey-goal'
 import { HockeyModel } from './hockey-model'
 import { ParticleEffects } from './particle-effects'
+import { FaceDeck } from './face-deck'
+import { faceTextures } from './face-library'
 import { PenaltyGoalie } from './penalty-goalie'
-import { flightHeight, flightPoint, penaltyCamera, puckPosition } from './penalty-motion'
+import { bladePosition, flightHeight, penaltyCamera, puckPosition } from './penalty-motion'
 import { clamp01, NET, smoothStep, type PenaltySeries } from './penalty-series'
 import { circle, groundPlane, paintTexture, shadowTexture } from './rink-art'
+import { ShotTrail } from './shot-trail'
 
 const GOAL_Z = -35
 
 export function shootingStick(parent: THREE.Group): THREE.Mesh {
   const shaft = new HockeyModel()
-    .block(0x0a172b, 2.05, .245, .139, .379, .149, .668, .069, -.022)
-    .block(0x27405e, 1.88, .032, .146, .348, .246, .668, .012, -.022)
+    .block(0x091727, 1.99, .263, .15, .418, .15, .668, .071, -.022)
+    .block(0x203c55, 1.89, .048, .155, .372, .257, .668, .02, -.022)
+    .block(0xf5eede, 1.41, .297, .17, .094, .168, .668, .066, -.022)
+    .oval(0xf5eede, .274, .302, .169, -.525, .185, .668, -.18)
+    .block(0xb1a99c, 1.36, .043, .172, .092, .061, .668, .016, -.022)
+    .block(0x12dcf5, .123, .221, .164, .99, .141, .668, .018, -.26)
   // Keep the grip beyond the edge even on the wide lens used by portrait drills.
   const point = (t: number): [number, number, number] => [1.25 + t, .145 + .285 * t, .667 + 1.04 * t]
   shaft.beam(0x071323, .245, .192, point(0), point(20))
   for (const [color, start, end] of [
-    [0x05beda, .39, .56], [0xf4f9ff, .63, .72], [0x09badb, .83, 1.92],
-    [0x0b3f60, 2.02, 2.38], [0x0b3f60, 2.45, 2.66], [0x0b3f60, 2.73, 2.82],
+    [0x14dfff, .39, .56], [0xf4f9ff, .63, .72], [0x09badb, .83, 1.84],
+    [0x0b5978, 1.88, 2.02], [0x0b3f60, 2.08, 2.17], [0x0b3f60, 2.24, 2.29],
+    [0x193b5c, 3.07, 4.49], [0xbdd8e8, 4.54, 4.60], [0x158eb6, 4.66, 4.84],
   ]) shaft.beam(color, .254, .2, point(start), point(end))
-  for (let i = 0; i < 12; i++) {
-    const x = -.54 + i * .12
-    shaft.block(i % 2 ? 0xb7c9da : 0xdce6eb, .121, .26, .161, x, .158 - x * .022, .668, .012, -.022)
+  // Exposed overlaps in the spiral of cloth tape, and dark scuffs at ice level.
+  for (let i = 0; i < 10; i++) {
+    const x = -.49 + i * .131
+    shaft.block(i % 3 ? 0xb9b5ae : 0x958f89, .018, .258, .177, x, .169 - x * .022, .668, .005, -.245)
+    shaft.block(0x9b9283, .043, .019, .012, x + .032, .076 + .022 * Math.sin(i * 2), .755, 0, -.42)
   }
   return shaft.build(parent, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .6 }))
 }
@@ -80,6 +91,7 @@ export class PenaltyRink {
   readonly root = new THREE.Group()
   private readonly goal = new HockeyGoal(this.root)
   private readonly goalie = new PenaltyGoalie(this.root)
+  private readonly faces = new FaceDeck(faceTextures)
   private readonly accent = new THREE.MeshBasicMaterial({ color: 0x21f3ff })
   private readonly puck = createPuckBody(this.accent)
   private readonly shadow = groundPlane(2.52, 1.95, shadowTexture(), .031)
@@ -93,11 +105,9 @@ export class PenaltyRink {
     new THREE.MeshBasicMaterial({ transparent: true, opacity: .9, depthWrite: false }), 14,
   )
   private readonly pose = new THREE.Object3D()
+  private readonly cut = new CutWake(this.root)
   private readonly effects = new ParticleEffects(this.root)
-  private readonly wake = new THREE.Mesh(
-    new THREE.ConeGeometry(.144, 1, 12).rotateX(Math.PI / 2),
-    new THREE.MeshBasicMaterial({ color: 0x0aeeff, transparent: true, opacity: .69, depthWrite: false }),
-  )
+  private readonly trail = new ShotTrail()
   private last?: PenaltySeries
   private lastTime = 0
   private previousX = 0
@@ -112,12 +122,14 @@ export class PenaltyRink {
     this.dots.renderOrder = 3
     this.shadow.renderOrder = this.stickShadow.renderOrder = 2
     this.halo.renderOrder = 3
-    this.root.add(this.puck, this.shadow, this.halo, this.stickShadow, this.dots, ...this.targets, this.wake)
+    this.root.add(this.puck, this.shadow, this.halo, this.stickShadow, this.dots, ...this.targets, this.trail.mesh)
     parent.add(this.root)
   }
 
   update(s: PenaltySeries, camera: THREE.PerspectiveCamera, reduced: boolean): void {
     this.root.visible = true
+    // Someone new is in goal for each series.
+    if (s !== this.last) this.goalie.wear(this.faces.deal()[0] ?? null)
     if (s !== this.last || this.attempt !== s.attempt) {
       this.last = s
       this.attempt = s.attempt
@@ -147,17 +159,12 @@ export class PenaltyRink {
     this.halo.position.z = s.puckZ
     this.halo.material.color.setHex(s.open ? 0x22ff98 : 0xffffff)
     this.moveStick(s, reduced)
-    this.wake.visible = s.phase === 'flight' && !reduced
-    if (this.wake.visible) {
-      const tail = flightPoint(s.shot!, Math.max(0, (s.phaseMs - 92) / s.flightMs))
-      this.wake.position.set(tail.x, tail.y, tail.z).lerp(this.puck.position, .5)
-      this.wake.scale.z = Math.max(.01, this.wake.position.distanceTo(this.puck.position) * 2)
-      this.wake.lookAt(tail.x, tail.y, tail.z + GOAL_Z)
-    }
+    this.cut.update(s.puckX, s.puckZ, dt, reduced || !held)
+    this.trail.update(s, reduced)
 
-    if (reduced) this.effects.reset()
+    if (reduced || dt > 100) this.effects.reset()
     else if (dt > 0) {
-      if (held && dx) this.effects.spray(s.puckX, s.puckZ, dx, 0)
+      if (held && dx) this.effects.spray(s.puckX, s.puckZ, dx, 0, .46)
       const push = s.goalieX - this.previousGoalieX
       if (push) this.effects.spray(s.goalieX, NET.goalieZ, push, 0)
       if (s.results.length > this.lastCount) {
@@ -183,12 +190,11 @@ export class PenaltyRink {
   }
 
   private moveStick(s: PenaltySeries, reduced: boolean): void {
-    const follow = s.phase === 'flight' ? smoothStep(s.phaseMs / 143) : s.shot ? 1 : 0
-    this.stick.visible = this.stickShadow.visible = !s.shot || (!reduced && s.phase === 'flight')
-    const x = s.puckX - .45 * follow
-    const z = s.puckZ - 2.32 * follow
-    this.stick.position.set(x, follow * follow * 1.38, z)
-    this.stick.rotation.set(-.185 * follow, -.142 + .045 * s.puckX + follow * .375, -.244 * follow)
+    this.stick.visible = this.stickShadow.visible = !s.shot || !reduced
+    if (!this.stick.visible) return
+    const { x, y, z, follow } = bladePosition(s)
+    this.stick.position.set(x, y, z)
+    this.stick.rotation.set(-.185 * follow, -.142 + .045 * x + follow * .29, -.21 * follow)
     this.stickShadow.position.set(x + .42, .037, z + .75)
     this.stickShadow.rotation.z = this.stick.rotation.y
     this.stickShadow.material.opacity = .68 * (1 - follow)

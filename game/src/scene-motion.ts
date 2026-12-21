@@ -6,10 +6,10 @@ const clamp = (value: number, low = 0, high = 1) => Math.min(high, Math.max(low,
  * The puck sits three quarters down the screen. Anchor the camera by that
  * projection, then move it back on narrow displays to keep all lanes in view.
  */
-export function chaseCamera(aspect: number, intro = 0, boost = 0) {
+export function chaseCamera(aspect: number, intro = 0) {
   const narrow = clamp((1.48 - aspect) / 1.05)
   const angle = (36.6 + narrow * 24 - 10 * intro) * Math.PI / 180
-  const fov = 52 + boost * 3
+  const fov = 52
   const tangent = Math.tan(fov * Math.PI / 360)
   const pitch = angle - Math.atan(.5 * tangent)
   const depth = Math.max(22, 14.7 / (Math.max(aspect, .05) * tangent))
@@ -23,7 +23,6 @@ export class SceneMotion {
   distance = 0
   travel = 0
   follow = 0
-  boost = 0
   shake = 0
   intro = 0
   private previous: GameState['screen'] = 'title'
@@ -39,7 +38,7 @@ export class SceneMotion {
     this.previous = state.screen
     this.run = state.run
     if (restart) {
-      this.time = this.distance = this.follow = this.shake = this.boost = 0
+      this.time = this.distance = this.follow = this.shake = 0
       this.lastHit = this.impactTime = -Infinity
     }
     this.travel = 0
@@ -58,7 +57,6 @@ export class SceneMotion {
     const sinceHit = this.time - this.impactTime
     this.shake = reduced || sinceHit > 300 ? 0 : .22 * (1 - sinceHit / 300) ** 2 * Math.sin(sinceHit / 20)
     this.follow = reduced ? 0 : this.follow + ((state.avatarX - .5) * 3 - this.follow) * (1 - Math.exp(-dt / 170))
-    this.boost = reduced ? 0 : this.boost + (Number(state.isDekeInvincible) - this.boost) * (1 - Math.exp(-dt / 140))
     return restart
   }
 }

@@ -8,8 +8,6 @@ import { recordRunResult } from './profiles'
 import {
   Announcer,
   announceCombo,
-  announceDekeSuccess,
-  announceDekeUnlocked,
   announceFirstCoin,
   announceGameOver,
   announceLifeLost,
@@ -48,18 +46,12 @@ export class RunScoringSystem {
       if (this.state.screen === 'game_over') {
         return
       }
-    } else if (collisionResult === 'deke_success') {
-      playSound('deke')
-      this.state.addScore(25)
-      events.push({ type: 'deke_success', time: now })
-      announceDekeSuccess(this.announcer)
     }
 
     this.collectPlayingCoins(now, events)
     this.updateComboAnnouncements(events)
     this.updateStickhandlingScoring(now)
     this.updateSurvivalScore(now)
-    this.updateDekeState(now)
     this.updateSpeedAnnouncements()
   }
 
@@ -168,30 +160,18 @@ export class RunScoringSystem {
     this.state.run.lastSurvivalTick = resolution.lastSurvivalTick
   }
 
-  private updateDekeState(now: number): void {
-    if (this.state.dekeActive && now > this.state.dekeInvincibleUntil) {
-      this.state.dekeActive = false
-    }
-  }
-
   private updateSpeedAnnouncements(): void {
     const resolution = resolveSpeedAnnouncements({
       speed: this.state.speed,
       lastSpeedMilestone: this.state.run.lastSpeedMilestone,
-      isDekeUnlocked: this.state.isDekeUnlocked,
-      dekeUnlockAnnounced: this.state.run.dekeUnlockAnnounced,
     })
     this.state.run.lastSpeedMilestone = resolution.lastSpeedMilestone
-    this.state.run.dekeUnlockAnnounced = resolution.dekeUnlockAnnounced
     this.emitAnnouncements(resolution.announcements)
   }
 
   private emitAnnouncements(announcements: ScoringAnnouncement[]): void {
     for (const announcement of announcements) {
       switch (announcement) {
-        case 'deke_success':
-          announceDekeSuccess(this.announcer)
-          break
         case 'first_coin':
           announceFirstCoin(this.announcer)
           break
@@ -209,9 +189,6 @@ export class RunScoringSystem {
           break
         case 'speed_milestone':
           announceSpeedMilestone(this.announcer)
-          break
-        case 'deke_unlocked':
-          announceDekeUnlocked(this.announcer)
           break
       }
     }

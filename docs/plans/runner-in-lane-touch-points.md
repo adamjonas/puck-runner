@@ -44,7 +44,7 @@ The first reversal after a reset, a pause, or a lane change is a reference point
 
 - 1 point per in-lane touch, added directly to the score. The coin multiplier does not apply.
 - Touches pay only when `screen === 'playing'`, `trackingPause` is unset, and confidence is at least `TRACKING_CONFIDENCE_MIN` (0.15).
-- No pay during the countdown, the tutorial, practice, a pause, or game over. On every transition into `'playing'` (start or resume) the baseline is reset to the phone's current total, so touches made outside live play are discarded.
+- No pay during the countdown, the tutorial, a pause, or game over. On every transition into `'playing'` (start or resume) the baseline is reset to the phone's current total, so touches made outside live play are discarded.
 - The 5 or 10 points per second are removed.
 - SILKY MITTS and the combos are unchanged. They keep using the phone's `active` flag and the streak timer.
 - Keyboard: while `S` is toggled on and no tracker is connected, the game simulates 6 touches per second.

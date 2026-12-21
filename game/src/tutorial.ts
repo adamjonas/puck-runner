@@ -36,7 +36,6 @@ const OBSTACLES_REQUIRED = 1
 export class TutorialManager {
   private step = TutorialStep.LANES
   private state: GameState | null = null
-  private practiceMode = false
 
   // Step 1: LANES tracking
   private lanesVisited = new Set<Lane>()
@@ -52,10 +51,9 @@ export class TutorialManager {
   private stickhandlePointsAccum = 0
   private stickhandlingDurationMs = 0
 
-  start(state: GameState, options: { practiceMode?: boolean } = {}): void {
+  start(state: GameState): void {
     this.state = state
     this.step = TutorialStep.LANES
-    this.practiceMode = options.practiceMode ?? false
     this.lanesVisited.clear()
     this.obstaclesDodged = 0
     this.coinsCollected = 0
@@ -77,7 +75,7 @@ export class TutorialManager {
   }
 
   getTotalSteps(_trackerConnected?: boolean): number {
-    return this.practiceMode ? 3 : 4
+    return 4
   }
 
   getOverlayText(): string {
@@ -136,7 +134,7 @@ export class TutorialManager {
     if (this.step !== TutorialStep.COINS) return
     this.coinsCollected++
     if (this.coinsCollected >= 3) {
-      this.advanceFromCoins()
+      this.step = TutorialStep.STICKHANDLING
     }
   }
 
@@ -158,11 +156,5 @@ export class TutorialManager {
     if (this.step === TutorialStep.STICKHANDLING) {
       this.step = TutorialStep.READY
     }
-  }
-
-  // --- Internal ---
-
-  private advanceFromCoins(): void {
-    this.step = this.practiceMode ? TutorialStep.READY : TutorialStep.STICKHANDLING
   }
 }

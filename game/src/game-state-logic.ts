@@ -1,7 +1,6 @@
 import type { Lane } from '@shared/protocol'
 import {
   BASE_SCROLL_SPEED,
-  DEKE_UNLOCK_MS,
   GAME_OVER_ACTION_HOLD_MS,
   LANE_TRANSITION_MS,
   MAX_MULTIPLIER,
@@ -9,6 +8,7 @@ import {
   STREAK_FOR_MULTIPLIER,
 } from './game-state-config'
 import type { GameOverAction, RunState } from './game-state-types'
+import { TRACKING_CONFIDENCE_SOLID } from './runtime-config'
 
 interface CoinCollectionState {
   coinStreak: number
@@ -46,9 +46,6 @@ export interface ResetStateValues {
   score: number
   lives: number
   speed: number
-  dekeActive: boolean
-  dekeInvincibleUntil: number
-  dekeCooldownUntil: number
   stickhandlingActive: boolean
   stickhandlingFrequency: number
   stickhandlingStreakStart: number
@@ -61,7 +58,6 @@ export interface ResetStateValues {
   touchSimulation: { since: number; paid: number } | null
   coinStreak: number
   multiplier: number
-  lastDekeSuccessTime: number
   lastCoinCollectTime: number
   comboText: string
   comboTextUntil: number
@@ -79,7 +75,6 @@ export function createRunState(random: () => number = Math.random): RunState {
     lastSurvivalTick: 0,
     lastSpeedMilestone: 1.0,
     firstCoinAnnounced: false,
-    dekeUnlockAnnounced: false,
     onFireAnnounced: false,
     lastObstacleSpawnTime: 0,
     nextObstacleSpawnInterval: 3000 + random() * 1000,
@@ -104,9 +99,6 @@ export function createResetStateValues(): ResetStateValues {
     score: 0,
     lives: 3,
     speed: 1.0,
-    dekeActive: false,
-    dekeInvincibleUntil: 0,
-    dekeCooldownUntil: 0,
     stickhandlingActive: false,
     stickhandlingFrequency: 0,
     stickhandlingStreakStart: 0,
@@ -119,7 +111,6 @@ export function createResetStateValues(): ResetStateValues {
     touchSimulation: null,
     coinStreak: 0,
     multiplier: 1,
-    lastDekeSuccessTime: 0,
     lastCoinCollectTime: 0,
     comboText: '',
     comboTextUntil: 0,
@@ -135,10 +126,6 @@ export function createResetStateValues(): ResetStateValues {
 
 export function getCurrentSpeed(speed: number): number {
   return BASE_SCROLL_SPEED * speed
-}
-
-export function isDekeUnlocked(elapsed: number): boolean {
-  return elapsed >= DEKE_UNLOCK_MS
 }
 
 export function updateAvatarPosition(
@@ -186,7 +173,7 @@ export function updateGameOverActionState(state: GameOverActionState): GameOverA
     }
   }
 
-  if (state.confidence < 0.5 || state.lane === null || state.lane === 'center') {
+  if (state.confidence < TRACKING_CONFIDENCE_SOLID || state.lane === null || state.lane === 'center') {
     return {
       action: null,
       startedAt: 0,

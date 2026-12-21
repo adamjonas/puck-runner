@@ -32,17 +32,38 @@ export function initAudio(): void {
   }
 }
 
+const SAVED_CHOICE = 'puck-runner-sound'
 let muted = false
-let userMuted = false
+let userMuted: boolean | undefined
 
+/**
+ * The game is silent, effects and music alike, until someone turns the sound
+ * on. It then stays on, the next time the game is opened too, until it is turned off.
+ */
 export function isAudioMuted(): boolean {
+  if (userMuted === undefined) {
+    try { userMuted = localStorage.getItem(SAVED_CHOICE) !== 'true' } catch { userMuted = true }
+  }
   return userMuted
 }
 
-/** The player's preference survives the temporary mute at the end of a run. */
+/** The player's choice survives the temporary mute at the end of a run. */
 export function setAudioMuted(value: boolean): void {
+  const changed = value !== isAudioMuted()
   userMuted = value
-  if (value && typeof window !== 'undefined') window.speechSynthesis?.cancel()
+  try { localStorage.setItem(SAVED_CHOICE, String(!value)) } catch { /* The choice still holds for this visit. */ }
+  if (changed) for (const listener of [...listeners]) listener()
+}
+
+const listeners = new Set<() => void>()
+
+/**
+ * Calls `listener` each time the sound is turned on or off, within the press
+ * that did it. Returns a function that stops the calls.
+ */
+export function onSoundChange(listener: () => void): () => void {
+  listeners.add(listener)
+  return () => { listeners.delete(listener) }
 }
 
 /** Mute all sound effects. */
@@ -61,7 +82,7 @@ export function unmuteAudio(): void {
  * the concurrent sound limit has been reached.
  */
 export function playSound(name: SoundName): void {
-  if (muted || userMuted) return
+  if (muted || isAudioMuted()) return
   if (!ctx || activeSounds >= MAX_CONCURRENT) return
 
   activeSounds++

@@ -81,7 +81,8 @@ export class HockeyGoal {
   private readonly back = new THREE.PlaneGeometry(w * 2, h, 36, 22)
   private readonly lamp = new THREE.MeshBasicMaterial({ color: 0x87162a })
   private readonly halo: THREE.Sprite
-  private flexing = false
+  private readonly sides = [new THREE.PlaneGeometry(d, h, 12, 22), new THREE.PlaneGeometry(d, h, 12, 22)]
+  private flexing?: THREE.PlaneGeometry
 
   constructor(parent: THREE.Group) {
     const shadows = groundPlane(12.9, 6.8, shadowTexture(), .022)
@@ -98,14 +99,18 @@ export class HockeyGoal {
     net.position.y = h / 2
     parent.add(net)
     const roof = new THREE.Mesh(new THREE.PlaneGeometry(w * 2, 1.71), threads)
+    const roofUV = roof.geometry.attributes.uv
+    for (let i = 0; i < roofUV.count; i++) roofUV.setY(i, roofUV.getY(i) * 1.71 / h)
     roof.position.set(0, h, -.855)
     roof.rotation.x = -Math.PI / 2
     parent.add(roof)
     for (const sign of [-1, 1]) {
-      const side = new THREE.PlaneGeometry(d, h)
-      const p = side.attributes.position
+      const side = this.sides[sign < 0 ? 0 : 1]
+      const { position: p, uv } = side.attributes
       for (let i = 0; i < p.count; i++) {
-        p.setXYZ(i, sign * w, p.getY(i), p.getX(i) > 0 ? 0 : this.depthAt(p.getY(i)))
+        const z = (1 - uv.getX(i)) * this.depthAt(p.getY(i))
+        p.setXYZ(i, sign * w, p.getY(i), z)
+        uv.setX(i, -z / (2 * w))
       }
       const mesh = new THREE.Mesh(side, threads)
       mesh.position.y = h / 2
@@ -138,19 +143,37 @@ export class HockeyGoal {
     const t = series.phaseMs
     if (goal) this.halo.scale.setScalar(reduced ? 2.2 : 3.44 + .74 * Math.sin(t / 95))
 
-    const hit = goal && !reduced && t < 810 ? meshImpact(series.shot!) : null
-    const sinceHit = hit ? t - hit.travel * series.flightMs : 0
-    const flex = hit && sinceHit >= 0
-    if (!flex && !this.flexing) return
-    const displacement = flex ? Math.sin(sinceHit / 57) * Math.exp(-sinceHit / 220) * .93 : 0
-    const p = this.back.attributes.position
+    const hit = goal && !reduced && t < 900 ? meshImpact(series.shot!) : null
+    const age = hit ? t - hit.travel * series.flightMs : 0
+    const side = hit?.side ? Math.sign(hit.x) : 0
+    const panel = side ? this.sides[side < 0 ? 0 : 1] : this.back
+    const active = hit && age >= 0 && age < 720
+    if (this.flexing && (!active || panel !== this.flexing)) {
+      const p = this.flexing.attributes.position
+      for (let i = 0; i < p.count; i++) {
+        if (this.flexing === this.back) p.setZ(i, this.depthAt(p.getY(i)))
+        else p.setX(i, Math.sign(p.getX(i)) * w)
+      }
+      p.needsUpdate = true
+      this.flexing = undefined
+    }
+    if (!active) return
+
+    // A wave travels out from the puck. Keep the cord fixed at the pipes.
+    const p = panel.attributes.position
     for (let i = 0; i < p.count; i++) {
-      const x = p.getX(i), y = p.getY(i)
-      const r2 = (x - (hit?.x ?? 0)) ** 2 + (y + h / 2 - (hit?.y ?? 0)) ** 2
-      const edges = Math.min(1, w - Math.abs(x), h / 2 - Math.abs(y))
-      p.setZ(i, this.depthAt(y) - displacement * Math.exp(-r2 * .25) * edges)
+      const y = p.getY(i)
+      const z = this.depthAt(y)
+      const along = side ? p.getZ(i) - hit.z : p.getX(i) - hit.x
+      const radius = Math.hypot(along, y + h / 2 - hit.y)
+      const edge = side ? Math.min(-p.getZ(i), p.getZ(i) - z) : w - Math.abs(p.getX(i))
+      const tension = THREE.MathUtils.smoothstep(Math.min(edge, h / 2 - Math.abs(y)), 0, .64)
+      const local = Math.max(0, age - radius * 42)
+      const flex = tension * Math.sin(local / 51) * Math.exp(-local / 154 - radius * .72)
+      if (side) p.setX(i, side * (w + flex))
+      else p.setZ(i, z - flex)
     }
     p.needsUpdate = true
-    this.flexing = !!flex
+    this.flexing = panel
   }
 }

@@ -7,6 +7,7 @@
 
 import { TrackingDrillView } from './tracking-drill-view'
 import { PenaltyOverlay } from './penalty-overlay'
+import { RushOverlay } from './rush-overlay'
 import { StickhandleOverlay } from './stickhandle-overlay'
 import { GameState } from './game-state'
 import type { Announcer } from './announcer'
@@ -15,12 +16,13 @@ import { div, ensureOverlayStyles, Z_HUD } from './overlay-utils'
 import { GameOverOverlayView } from './game-over-overlay-view'
 import { HudOverlayView } from './hud-overlay-view'
 import { TitleOverlayView, resolveSelectedProfile } from './title-overlay-view'
+import { wireSoundButton } from './sound-button'
 
 interface OverlayControllerOptions {
   onReplay?: () => void
   onMenu?: () => void
-  onPractice?: () => void
   onPenalty?: () => void
+  onRush?: () => void
   onStickhandle?: () => void
   onTrackingCheck?: () => void
 }
@@ -30,11 +32,14 @@ export { resolveSelectedProfile }
 export class OverlayController {
   private readonly trackingDrill: TrackingDrillView
   private readonly penaltyOverlay: PenaltyOverlay
+  private readonly rushOverlay: RushOverlay
   private readonly stickhandleOverlay: StickhandleOverlay
   private readonly root: HTMLDivElement
   private readonly titleOverlay: TitleOverlayView
   private readonly hudOverlay: HudOverlayView
   private readonly gameOverOverlay: GameOverOverlayView
+  /** The sound switch for every screen but the menu, which has one in its top bar. */
+  private readonly sound = wireSoundButton(document.createElement('button'))
 
   constructor(options: OverlayControllerOptions = {}) {
     ensureOverlayStyles()
@@ -56,8 +61,8 @@ export class OverlayController {
       root: this.root,
       onStart: options.onReplay ?? (() => {}),
       onPenalty: options.onPenalty,
+      onRush: options.onRush,
       onStickhandle: options.onStickhandle,
-      onPractice: options.onPractice ?? (() => {}),
       onTrackingCheck: options.onTrackingCheck,
     })
     this.gameOverOverlay = new GameOverOverlayView({
@@ -66,7 +71,10 @@ export class OverlayController {
       onMenu: options.onMenu ?? (() => {}),
     })
     this.penaltyOverlay = new PenaltyOverlay(this.root, options.onPenalty, options.onMenu)
+    this.rushOverlay = new RushOverlay(this.root, options.onRush, options.onMenu)
     this.stickhandleOverlay = new StickhandleOverlay(this.root, options.onStickhandle, options.onMenu)
+    this.sound.className = 'utility audio sound-corner'
+    this.root.append(this.sound)
   }
 
   getSelectedProfile(): string | null {
@@ -77,9 +85,11 @@ export class OverlayController {
     this.trackingDrill.update(state)
     const isTitle = state.screen === 'title'
     this.titleOverlay.update(isTitle, state)
+    this.sound.hidden = isTitle
 
     const activeProfile = this.getActiveProfile(state.playerName)
     this.penaltyOverlay.update(state, activeProfile)
+    this.rushOverlay.update(state, activeProfile)
     this.stickhandleOverlay.update(state, activeProfile)
     this.hudOverlay.update(state, announcer, activeProfile)
     this.gameOverOverlay.update(state, activeProfile)

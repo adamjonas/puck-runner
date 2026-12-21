@@ -10,7 +10,7 @@ import {
 import { createInactiveObstacle } from './world-entities'
 
 describe('tutorial-rules', () => {
-  it('uses the faster speed for obstacle practice', () => {
+  it('uses the faster speed for the obstacle step', () => {
     expect(getTutorialStepSpeed(TutorialStep.LANES)).toBe(0.6)
     expect(getTutorialStepSpeed(TutorialStep.OBSTACLES)).toBe(1)
   })
@@ -27,24 +27,14 @@ describe('tutorial-rules', () => {
     expect(laneHasTutorialObstacleConflict([obstacle], 'right')).toBe(false)
   })
 
-  it('keeps practice obstacles in the center lane', () => {
-    expect(selectTutorialObstacleLane({
-      practiceMode: true,
-      obstacleCount: 1,
-      playerLane: 'left',
-    })).toBe('center')
-  })
-
   it('alternates tutorial obstacles between a safe lane and the player lane', () => {
     expect(selectTutorialObstacleLane({
-      practiceMode: false,
       obstacleCount: 1,
       playerLane: 'center',
       random: () => 0,
     })).toBe('left')
 
     expect(selectTutorialObstacleLane({
-      practiceMode: false,
       obstacleCount: 2,
       playerLane: 'center',
       random: () => 0,
@@ -86,9 +76,8 @@ describe('tutorial-rules', () => {
     })).toBeNull()
   })
 
-  it('computes tutorial coin Y positions for practice and run modes', () => {
-    expect(getTutorialCoinY(0, true)).toBeCloseTo(0.54)
-    expect(getTutorialCoinY(2, true)).toBeCloseTo(0.38)
-    expect(getTutorialCoinY(2, false)).toBeCloseTo(-0.16)
+  it('lines tutorial coins up above the top of the rink so they scroll in', () => {
+    expect(getTutorialCoinY(0)).toBeCloseTo(0)
+    expect(getTutorialCoinY(2)).toBeCloseTo(-0.16)
   })
 })

@@ -9,6 +9,11 @@
     "enter": 0.25,
     "exit": 0.35
   },
+  "confidence": {
+    "classify": 0.1,
+    "control": 0.15,
+    "solid": 0.5
+  },
   "webSocket": {
     "port": 5173,
     "trackerPath": "/ws/tracker",
@@ -17,6 +22,7 @@
   "messageTypes": {
     "input": "input",
     "trackerConnected": "tracker_connected",
+    "trackerChanged": "tracker_changed",
     "trackerDisconnected": "tracker_disconnected",
     "clockSyncRequest": "clock_sync_request",
     "clockSyncResponse": "clock_sync_response"

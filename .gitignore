@@ -13,3 +13,7 @@ build/
 *.swo
 .gstack/
 game/recordings/
+game/music/*
+!game/music/README.md
+game/faces/*
+!game/faces/README.md

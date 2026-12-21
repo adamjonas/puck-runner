@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { PerspectiveCamera, Vector3 } from 'three'
 import { flightPoint, penaltyCamera, PUCK_HEIGHT, puckPosition } from './penalty-motion'
 import { NET, PenaltySeries, type PenaltyEvent, type Side } from './penalty-series'
+import { TRACKED_MOVE_MS } from './runtime-config'
 
 function deke(s: PenaltySeries, side: Side = -1, wait = 225) {
   s.cut(side)
@@ -185,6 +186,101 @@ describe('penalty shootout', () => {
       return [s.goalieX, puckPosition(s), s.shot]
     }
     for (const frame of [8, 16, 33, 50]) expect(sample(frame)).toEqual(sample(5))
+  })
+})
+
+describe('penalty shot with a tracked ball', () => {
+  /** Hold center, then move to a side for long enough to count as a first move. */
+  function drawOut(s: PenaltySeries, side: Side) {
+    s.track(0, .9, 0)
+    s.track(0, .9, 150)
+    s.track(side, .9, 200)
+    s.track(side, .9, 250)
+    expect(s.controls).toBe('ball')
+  }
+
+  it.each([-1, 1] as const)('releases the puck by itself once a cut from side %i has beaten the goalie', side => {
+    const events: PenaltyEvent[] = []
+    const s = new PenaltySeries(0, name => events.push(name))
+    drawOut(s, side)
+    s.update(700)
+    expect(s.committed).toBe(side)
+    expect(s.shot).toBeNull()
+    s.track(-side as Side, .9, 1000)
+    expect(s.open).toBe(true)
+    // The puck is carried across first, so the shot leaves from the open side.
+    s.update(TRACKED_MOVE_MS - 5)
+    expect(s.shot).toBeNull()
+    s.update(5)
+    expect(s.phase).toBe('flight')
+    expect(s.shot?.goal).toBe(true)
+    expect(s.shot?.originX).toBeCloseTo(-side * NET.carryX)
+    expect(s.shot?.targetX).toBe(-side * NET.targetX)
+    expect(s.remainingMs).toBeGreaterThan(0)
+    expect(events).toEqual(['cut', 'cut', 'release'])
+    s.update(400)
+    expect(s.results).toEqual([true])
+  })
+
+  it('plays an early cut as another fake and leaves the shot to the clock', () => {
+    const s = new PenaltySeries()
+    drawOut(s, -1)
+    s.update(150)
+    s.track(1, .9, 400)
+    expect(s.open).toBe(false)
+    s.update(s.remainingMs - 5)
+    expect(s.shot).toBeNull()
+    s.update(5)
+    expect(s.shot?.goal).toBe(false)
+    expect(s.shot?.feedback).toMatch(/wait/i)
+  })
+
+  it('scores with the next fake after an early cut', () => {
+    const s = new PenaltySeries()
+    drawOut(s, -1)
+    s.update(150)
+    s.track(1, .9, 400)
+    s.update(700)
+    expect(s.committed).toBe(1)
+    expect(s.shot).toBeNull()
+    s.track(-1, .9, 1100)
+    s.update(TRACKED_MOVE_MS)
+    expect(s.shot?.goal).toBe(true)
+    expect(s.shot?.targetX).toBe(-NET.targetX)
+  })
+
+  it('holds the shot when a winning cut is taken straight back, and says why if time runs out', () => {
+    const s = new PenaltySeries()
+    drawOut(s, -1)
+    s.update(700)
+    s.track(1, .9, 1000)
+    s.update(40)
+    s.track(-1, .9, 1040)
+    s.update(400)
+    expect(s.shot).toBeNull()
+    s.update(s.remainingMs)
+    expect(s.shot?.goal).toBe(false)
+    expect(s.shot?.feedback).toMatch(/stay on the open side/i)
+  })
+
+  it('wins all five shots on cuts alone', () => {
+    const s = new PenaltySeries()
+    let now = 0
+    for (let i = 0; i < 5; i++) {
+      const side: Side = i % 2 ? 1 : -1
+      s.track(0, .9, now)
+      s.track(0, .9, now += 150)
+      s.track(side, .9, now += 50)
+      s.track(side, .9, now += 50)
+      s.update(900)
+      s.track(-side as Side, .9, now += 900)
+      s.update(TRACKED_MOVE_MS)
+      expect(s.shot?.goal).toBe(true)
+      s.update(2300)
+      now += 2300
+    }
+    expect(s.phase).toBe('complete')
+    expect(s.goals).toBe(5)
   })
 })
 

@@ -5,7 +5,7 @@ const paths = {
   sound: '<path d="M3 9H7L12 5V19L7 15H3ZM16 8Q20 12 16 16M19 5Q26 12 19 19"/>',
   muted: '<path d="M3 9H7L12 5V19L7 15H3ZM16 9L22 15M22 9L16 15"/>',
   settings: '<path d="M4 6H10M14 6H20M4 12H6M10 12H20M4 18H14M18 18H20"/><circle cx="12" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="16" cy="18" r="2"/>',
-  practice: '<path d="M4 2L13 20Q14 21 15 21H21Q23 21 22 18L21 16H15L8 2M3 19H8V21H3Z"/>',
+  stick: '<path d="M4 2L13 20Q14 21 15 21H21Q23 21 22 18L21 16H15L8 2M3 19H8V21H3Z"/>',
   track: '<path d="M3 9V5Q3 3 5 3H9M15 3H19Q21 3 21 5V9M21 15V19Q21 21 19 21H15M9 21H5Q3 21 3 19V15"/><circle cx="12" cy="12" r="4"/>',
   plus: '<path d="M5 12H19M12 5V19"/>',
   close: '<path d="M6 6L18 18M18 6L6 18"/>',

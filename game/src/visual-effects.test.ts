@@ -99,7 +99,7 @@ describe('ice spray and bursts', () => {
     expect(batch.count).toBe(batch.instanceMatrix.count)
     effects.update(600, 0)
     expect(batch.count).toBe(0)
-    effects.burst('deke', 0, 1, 0)
+    effects.burst('coin', 0, 1, 0)
     effects.update(16, 0)
     expect(batch.count).toBeGreaterThan(0)
     effects.reset()

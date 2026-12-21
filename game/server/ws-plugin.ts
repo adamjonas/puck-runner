@@ -1,16 +1,18 @@
 import { mkdirSync, createWriteStream, type WriteStream } from 'node:fs'
 import path from 'node:path'
 import type { Plugin, ViteDevServer } from 'vite'
-import { WebSocketServer, WebSocket } from 'ws'
+import { WebSocketServer, WebSocket, type RawData } from 'ws'
 import { MESSAGE_TYPES, WS_ENDPOINTS, type TrackerStatusMessage } from '../../shared/protocol'
 
 const { trackerPath, gamePath } = WS_ENDPOINTS
 const connected = JSON.stringify({ type: MESSAGE_TYPES.trackerConnected } satisfies TrackerStatusMessage)
+const changed = JSON.stringify({ type: MESSAGE_TYPES.trackerChanged } satisfies TrackerStatusMessage)
 const disconnected = JSON.stringify({ type: MESSAGE_TYPES.trackerDisconnected } satisfies TrackerStatusMessage)
 
-function broadcast(peers: Set<WebSocket>, text: string): void {
+/** Every frame goes out as text. A Buffer would otherwise reach the browser as a Blob. */
+function broadcast(peers: Set<WebSocket>, frame: string | RawData, binary = false): void {
   for (const peer of peers) {
-    if (peer.readyState === WebSocket.OPEN) peer.send(text)
+    if (peer.readyState === WebSocket.OPEN) peer.send(frame, { binary })
   }
 }
 
@@ -18,25 +20,42 @@ function broadcast(peers: Set<WebSocket>, text: string): void {
 export function createRelay(log?: WriteStream) {
   const trackers = new Set<WebSocket>()
   const games = new Set<WebSocket>()
+  let active: WebSocket | undefined
+  let hasPublished = false
+
+  // A reconnect may open before the old TCP connection closes. A display
+  // must never mix the clocks, lane edges or running totals of two sockets.
+  function useTracker(next: WebSocket | undefined): void {
+    if (active === next) return
+    if (!next) broadcast(games, disconnected)
+    else if (!active) broadcast(games, connected)
+    else if (hasPublished) broadcast(games, changed)
+    active = next
+    hasPublished = false
+  }
 
   return (ws: WebSocket, role: 'tracker' | 'game'): void => {
     const tracker = role === 'tracker'
     const clients = tracker ? trackers : games
-    const peers = tracker ? games : trackers
     clients.add(ws)
-    if (tracker && trackers.size === 1) broadcast(games, connected)
-    if (!tracker && trackers.size) ws.send(connected)
+    if (tracker) useTracker(ws)
+    else if (active) ws.send(connected)
 
     // Keep an interrupted client from taking down the relay. Cleanup runs on close.
     ws.on('error', () => ws.terminate())
-    ws.on('message', data => {
-      const text = data.toString()
-      if (tracker) log?.write(text + '\n')
-      broadcast(peers, text)
+    ws.on('message', (data, isBinary) => {
+      if (!tracker) {
+        if (active?.readyState === WebSocket.OPEN) active.send(data, { binary: isBinary === true })
+        return
+      }
+      if (ws !== active) return
+      hasPublished = true
+      if (log) log.write(data.toString() + '\n')
+      broadcast(games, data, isBinary === true)
     })
     ws.once('close', () => {
       clients.delete(ws)
-      if (tracker && !trackers.size) broadcast(games, disconnected)
+      if (ws === active) useTracker([...trackers].at(-1))
     })
   }
 }

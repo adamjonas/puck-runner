@@ -5,8 +5,10 @@ import { Renderer } from './renderer'
 import { InputManager } from './input'
 import { createObstaclePool } from './obstacles'
 import { createCoinPool } from './coins'
-import { initAudio, playSound, unmuteAudio } from './audio'
-import { loadProfiles, recordPenaltyResult, recordStickhandleResult } from './profiles'
+import { initAudio, isAudioMuted, onSoundChange, playSound, unmuteAudio } from './audio'
+import { MusicPlayer, musicQuiet } from './music'
+import { musicLibrary } from './music-library'
+import { findProfile, loadProfiles, recordPenaltyResult, recordRushResult, recordStickhandleResult } from './profiles'
 import { PENALTY_SHOTS } from './penalty-series'
 import { Announcer } from './announcer'
 import { OverlayController } from './ui-overlay'
@@ -25,6 +27,7 @@ export class GameSessionController {
   private readonly tutorial: TutorialSession
   private readonly overlay: OverlayController
 
+  private readonly music = new MusicPlayer(musicLibrary, () => new Audio(), () => !isAudioMuted())
   private audioReady = false
   private lastTime = performance.now()
 
@@ -37,6 +40,7 @@ export class GameSessionController {
       onStartRequested: (now) => this.startNewRun(now),
       onReplayRequested: (now) => this.startNewRun(now),
       onPenaltyRequested: () => this.startPenalty(),
+      onRushRequested: () => this.startRush(),
       onStickhandleRequested: () => this.startStickhandle(),
       onMenuRequested: () => this.returnToMainMenu(),
     })
@@ -51,9 +55,9 @@ export class GameSessionController {
     this.overlay = new OverlayController({
       onReplay: () => this.startNewRun(performance.now()),
       onPenalty: () => this.startPenalty(),
+      onRush: () => this.startRush(),
       onStickhandle: () => this.startStickhandle(),
       onMenu: () => this.returnToMainMenu(),
-      onPractice: () => this.startPractice(),
       onTrackingCheck: () => {
         this.resetSessionSystems()
         this.state.reset()
@@ -71,12 +75,7 @@ export class GameSessionController {
   }
 
   startTutorial(): void {
-    this.beginTutorial(false)
-  }
-
-  startPractice(): void {
-    this.beginTutorial(true)
-    this.state.playerName = ''
+    this.beginTutorial()
   }
 
   private initializeState(): void {
@@ -102,6 +101,12 @@ export class GameSessionController {
       }
     }
 
+    // With the sound left on last time, music can only begin after the first interaction with the page.
+    const startMusic = () => this.music.unblock()
+    window.addEventListener('keydown', startMusic)
+    window.addEventListener('pointerdown', startMusic)
+    // Turning the sound on starts the music within that press. Some browsers allow play() nowhere else.
+    onSoundChange(() => this.music.update(musicQuiet(this.state), 0))
     window.addEventListener('keydown', ensureAudio, { once: true })
     window.addEventListener('click', ensureAudio, { once: true })
   }
@@ -117,10 +122,11 @@ export class GameSessionController {
     // Keep the one-minute clock accurate on slow displays. Leave gaps longer
     // than the freshness window (e.g. a suspended tab) out of counted time.
     const trackedTime = frameGap <= PAUSE_RESUME_INPUT_WINDOW_MS ? frameGap : 0
-    this.runtime.update(performance.now(), this.state.screen === 'stickhandle' ? trackedTime : dt)
+    this.runtime.update(performance.now(), this.state.screen === 'stickhandle' || this.state.screen === 'rush' ? trackedTime : dt)
     this.renderer.render(this.state, dt)
-    this.input.recordRenderedFrame(performance.now())
     this.overlay.update(this.state, this.announcer)
+    this.input.recordRenderedFrame(performance.now())
+    this.music.update(musicQuiet(this.state), dt)
 
     requestAnimationFrame(this.gameLoop)
   }
@@ -128,25 +134,33 @@ export class GameSessionController {
   private startNewRun(now: number): void {
     this.resetSessionSystems()
 
-    const name = this.state.playerName
-    if (name) {
-      const profiles = loadProfiles()
-      const profile = profiles.find(
-        (candidate) => candidate.name.toLowerCase() === name.toLowerCase(),
-      )
-      if (profile && !profile.tutorialComplete) {
-        this.beginTutorial(false)
-        return
-      }
+    const profile = findProfile(this.state.playerName)
+    if (profile && !profile.tutorialComplete) {
+      this.beginTutorial()
+      return
     }
 
     this.state.startCountdown(now)
   }
 
+  private startRush(): void {
+    this.resetSessionSystems()
+    const profile = findProfile(this.state.playerName)
+    this.state.startRush(profile?.rushBest, event => {
+      const run = this.state.rush!
+      if (event === 'tick') playSound('countdown')
+      if (event === 'attack') playSound(run.wave === 1 ? 'go' : 'deke')
+      if (event === 'touch') playSound('coin')
+      if (event === 'clear') playSound('combo')
+      if (event === 'hit') playSound('hit')
+      if (event === 'complete' && profile) recordRushResult(profile.name, run.score)
+    })
+  }
+
   private startStickhandle(): void {
     if (!this.state.trackerConnected) return
     this.resetSessionSystems()
-    const profile = loadProfiles().find(p => p.name === this.state.playerName)
+    const profile = findProfile(this.state.playerName)
     this.state.startStickhandle(profile?.stickhandleBest, event => {
       if (event === 'tick') playSound('countdown')
       if (event === 'go') playSound('go')
@@ -158,7 +172,7 @@ export class GameSessionController {
 
   private startPenalty(): void {
     this.resetSessionSystems()
-    const profile = loadProfiles().find(p => p.name === this.state.playerName)
+    const profile = findProfile(this.state.playerName)
     this.state.startPenalty(profile?.penaltyBest, event => {
       const series = this.state.penalty!
       if (event === 'cut') playSound('deke')
@@ -178,10 +192,9 @@ export class GameSessionController {
     this.state.reset()
   }
 
-  private beginTutorial(isPractice: boolean): void {
+  private beginTutorial(): void {
     this.resetSessionSystems()
-    const now = performance.now()
-    this.tutorial.start(isPractice, now)
+    this.tutorial.start(performance.now())
   }
 
   private exportLatencyCsv(): void {

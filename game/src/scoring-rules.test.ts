@@ -103,12 +103,16 @@ describe('scoring-rules', () => {
     expect(resolveSpeedAnnouncements({
       speed: 1.5,
       lastSpeedMilestone: 1,
-      isDekeUnlocked: true,
-      dekeUnlockAnnounced: false,
     })).toEqual({
-      announcements: ['speed_milestone', 'deke_unlocked'],
+      announcements: ['speed_milestone'],
       lastSpeedMilestone: 1.5,
-      dekeUnlockAnnounced: true,
+    })
+    expect(resolveSpeedAnnouncements({
+      speed: 1.9,
+      lastSpeedMilestone: 1.5,
+    })).toEqual({
+      announcements: [],
+      lastSpeedMilestone: 1.5,
     })
   })
 })

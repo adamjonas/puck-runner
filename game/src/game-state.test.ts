@@ -36,21 +36,6 @@ describe('GameState', () => {
     expect(state.multiplier).toBe(2)
   })
 
-  it('activates deke with cooldown', () => {
-    const state = new GameState()
-    state.elapsed = GameState.DEKE_UNLOCK_MS // unlock deke
-    const now = performance.now()
-
-    expect(state.activateDeke(now)).toBe(true)
-    expect(state.dekeActive).toBe(true)
-
-    // Can't deke again during cooldown
-    expect(state.activateDeke(now + 100)).toBe(false)
-
-    // Can deke after cooldown
-    expect(state.activateDeke(now + GameState.DEKE_COOLDOWN_MS + 1)).toBe(true)
-  })
-
   it('ends game when lives reach zero', () => {
     const state = new GameState()
     state.start(1000)

@@ -4,14 +4,12 @@ import type { SoundName } from './audio'
 import { SILKY_MITTS_THRESHOLD_MS } from './game-state-config'
 
 export type ScoringAnnouncement =
-  | 'deke_success'
   | 'first_coin'
   | 'multiplier_5x'
   | 'life_lost'
   | 'game_over'
   | 'new_high_score'
   | 'speed_milestone'
-  | 'deke_unlocked'
 
 export interface HitResolution {
   sounds: SoundName[]
@@ -45,7 +43,6 @@ export interface SurvivalResolution {
 export interface SpeedAnnouncementResolution {
   announcements: ScoringAnnouncement[]
   lastSpeedMilestone: number
-  dekeUnlockAnnounced: boolean
 }
 
 export function resolveHitEffects(params: {
@@ -183,26 +180,17 @@ export function resolveSurvivalScore(params: {
 export function resolveSpeedAnnouncements(params: {
   speed: number
   lastSpeedMilestone: number
-  isDekeUnlocked: boolean
-  dekeUnlockAnnounced: boolean
 }): SpeedAnnouncementResolution {
   const announcements: ScoringAnnouncement[] = []
   let lastSpeedMilestone = params.lastSpeedMilestone
-  let dekeUnlockAnnounced = params.dekeUnlockAnnounced
 
   if (params.speed >= lastSpeedMilestone + 0.5) {
     lastSpeedMilestone = Math.floor(params.speed * 2) / 2
     announcements.push('speed_milestone')
   }
 
-  if (params.isDekeUnlocked && !dekeUnlockAnnounced) {
-    dekeUnlockAnnounced = true
-    announcements.push('deke_unlocked')
-  }
-
   return {
     announcements,
     lastSpeedMilestone,
-    dekeUnlockAnnounced,
   }
 }

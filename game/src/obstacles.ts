@@ -6,11 +6,12 @@ import { activateObstacle, createInactiveObstacle, resetObstacle } from './world
 
 const POOL_SIZE = 20
 const LANES: Lane[] = ['left', 'center', 'right']
-const OBSTACLE_TYPES: Obstacle['type'][] = ['boards', 'zamboni', 'crack', 'snow']
+// A defender from Defender Rush holds one lane, like the boards. Listed twice: one obstacle in three.
+const OBSTACLE_TYPES: Obstacle['type'][] = ['boards', 'zamboni', 'crack', 'snow', 'defender', 'defender']
 import { PLAYER_Y, HIT_THRESHOLD, MOVING_HIT_HALF_WIDTH } from './collision-geometry'
 const MIN_SPAWN_INTERVAL = 500 // ms at current speed
 
-export type CollisionResult = 'hit' | 'deke_success' | 'passed' | null
+export type CollisionResult = 'hit' | 'passed' | null
 
 export function createObstaclePool(): Obstacle[] {
   const pool: Obstacle[] = []
@@ -224,11 +225,8 @@ function isPlayerOverlapping(obs: Obstacle, state: GameState): boolean {
   return inLane
 }
 
-export function checkCollisions(
-  state: GameState,
-  now: number,
-): CollisionResult {
-  // Process ALL obstacles per frame (priority: hit > deke_success > passed)
+export function checkCollisions(state: GameState): CollisionResult {
+  // Process ALL obstacles per frame (priority: hit > passed)
   let result: CollisionResult = null
 
   for (const obs of state.obstacles) {
@@ -247,12 +245,6 @@ export function checkCollisions(
         continue
       }
 
-      if (state.isDekeInvincible) {
-        state.lastDekeSuccessTime = now
-        if (result !== 'hit') result = 'deke_success'
-        continue
-      }
-
       if (state.isLaneTransitioning) continue
 
       // Obstacle passed through player — collision
@@ -267,14 +259,7 @@ export function checkCollisions(
 
     if (!isPlayerOverlapping(obs, state)) continue
 
-    // Skip during invincibility or lane transition
-    if (state.isDekeInvincible) {
-      obs.passed = true
-      state.lastDekeSuccessTime = now
-      if (result !== 'hit') result = 'deke_success'
-      continue
-    }
-
+    // A lane change in progress protects the player
     if (state.isLaneTransitioning) continue
 
     // Collision!

@@ -7,6 +7,7 @@ import {
   loadStoredProfiles,
   saveStoredProfiles,
 } from './profile-store'
+import { RUSH_WAVES } from './defender-rush'
 import { PENALTY_SHOTS } from './penalty-series'
 
 const MAX_PROFILES = 20
@@ -23,6 +24,7 @@ export interface PlayerProfile {
   tutorialComplete: boolean
   penaltyBest?: number
   stickhandleBest?: number
+  rushBest?: number
   jerseyNumber?: number
   avatar?: string
   tagline?: string
@@ -32,7 +34,7 @@ export interface PlayerProfile {
 export const BUILTIN_PROFILES: PlayerProfile[] = [
   {
     name: 'Cora',
-    jerseyNumber: 12,
+    jerseyNumber: 15,
     avatar: '/avatars/cora.jpg',
     tagline: 'Scores goals and plays violin — on the same day!',
     highScore: 0,
@@ -46,6 +48,17 @@ export const BUILTIN_PROFILES: PlayerProfile[] = [
     jerseyNumber: 27,
     avatar: '/avatars/colby.jpg',
     tagline: 'Goes side to side. Favorite move: one foot stop.',
+    highScore: 0,
+    gamesPlayed: 0,
+    bestCombo: '',
+    tutorialComplete: false,
+  },
+  {
+    name: 'Caleb',
+    // The day of his birthday.
+    jerseyNumber: 26,
+    avatar: '/avatars/caleb.jpg',
+    tagline: 'Codes on land, sails on water, scores on ice.',
     highScore: 0,
     gamesPlayed: 0,
     bestCombo: '',
@@ -77,6 +90,11 @@ export function loadProfiles(): PlayerProfile[] {
   return [...builtinProfiles, ...dedupeProfiles(customProfiles)]
 }
 
+export function findProfile(name: string | null, profiles?: PlayerProfile[]): PlayerProfile | undefined {
+  const key = name?.trim().toLowerCase()
+  return key ? (profiles ?? loadProfiles()).find(profile => profile.name.toLowerCase() === key) : undefined
+}
+
 /** Persist profiles to localStorage. */
 export function saveProfiles(profiles: PlayerProfile[]): void {
   saveStoredProfiles(buildPersistedProfiles(profiles))
@@ -90,7 +108,7 @@ export function addProfile(name: string): PlayerProfile | null {
   }
 
   const profiles = loadProfiles()
-  if (profiles.some((profile) => profile.name.toLowerCase() === trimmed.toLowerCase())) {
+  if (findProfile(trimmed, profiles)) {
     console.warn(`puck-runner: profile "${trimmed}" already exists`)
     return null
   }
@@ -209,6 +227,14 @@ export function recordStickhandleResult(name: string, count: number): PlayerProf
   })
 }
 
+export function recordRushResult(name: string, score: number): PlayerProfile | null {
+  if (!name || !validCount(score) || score > RUSH_WAVES) return null
+  return updateStoredProfile(name, profile => {
+    if (profile.rushBest !== undefined && score <= profile.rushBest) return false
+    profile.rushBest = score
+  })
+}
+
 function validCount(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
 }
@@ -228,6 +254,18 @@ export function markTutorialComplete(name: string): PlayerProfile | null {
   return setTutorialComplete(name)
 }
 
+/** Clear a player's scores and bests. Their name, picture and tutorial progress stay. */
+export function resetProfileStats(name: string): PlayerProfile | null {
+  return updateStoredProfile(name, (profile) => {
+    profile.highScore = 0
+    profile.gamesPlayed = 0
+    profile.bestCombo = ''
+    delete profile.penaltyBest
+    delete profile.stickhandleBest
+    delete profile.rushBest
+  })
+}
+
 /** Return all profiles sorted by high score descending. */
 export function getLeaderboard(): PlayerProfile[] {
   const profiles = loadProfiles()
@@ -243,9 +281,7 @@ function updateStoredProfile(
   mutate: (profile: PlayerProfile) => void | false,
 ): PlayerProfile | null {
   const profiles = loadProfiles()
-  const profile = profiles.find(
-    (candidate) => candidate.name.toLowerCase() === name.toLowerCase(),
-  )
+  const profile = findProfile(name, profiles)
 
   if (!profile) {
     console.warn(`puck-runner: profile "${name}" not found`)
@@ -272,6 +308,7 @@ function mergeBuiltinProfile(
     tutorialComplete: saved?.tutorialComplete ?? builtin.tutorialComplete,
     penaltyBest: saved?.penaltyBest,
     stickhandleBest: saved?.stickhandleBest,
+    rushBest: saved?.rushBest,
   }
 }
 
@@ -284,6 +321,7 @@ function normalizeCustomProfile(profile: PlayerProfile): PlayerProfile {
     tutorialComplete: profile.tutorialComplete,
     penaltyBest: profile.penaltyBest,
     stickhandleBest: profile.stickhandleBest,
+    rushBest: profile.rushBest,
   }
 }
 
@@ -328,6 +366,7 @@ function isValidProfile(value: unknown): value is PlayerProfile {
     typeof obj.bestCombo === 'string'
   if (!valid) return false
   if (obj.penaltyBest !== undefined && !validPenaltyResult(obj.penaltyBest)) delete obj.penaltyBest
+  if (obj.rushBest !== undefined && (!validCount(obj.rushBest) || obj.rushBest > RUSH_WAVES)) delete obj.rushBest
   if (obj.stickhandleBest !== undefined && !validCount(obj.stickhandleBest)) delete obj.stickhandleBest
   if (typeof obj.tutorialComplete !== 'boolean') {
     obj.tutorialComplete = false

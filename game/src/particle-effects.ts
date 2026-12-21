@@ -4,7 +4,6 @@ const CAPACITY = 140
 const colors = {
   ice: [0xffffff, 0xddfdff, 0x1ab9ee, 0x95edff],
   coin: [0xffb108, 0xfff667, 0xffffd2],
-  deke: [0xffbd37, 0xfff8cb, 0xff8422],
   hit: [0xff451b, 0xff9410, 0xfffdcb],
 }
 
@@ -36,14 +35,14 @@ export class ParticleEffects {
     for (const particle of this.fragments) particle.life = 0
   }
 
-  spray(x: number, z: number, deltaX: number, travel: number): void {
+  spray(x: number, z: number, deltaX: number, travel: number, radius = 1): void {
     const amount = Math.abs(deltaX) * 3.2 + travel * .6 + this.sprayRemainder
     const count = Math.min(20, Math.floor(amount))
     this.sprayRemainder = amount % 1
     for (let n = 0; n < count; n++) {
       const direction = Math.abs(deltaX) < .01 ? Math.sign(Math.random() - .5) : -Math.sign(deltaX)
       const offset = n / count
-      this.emit('ice', x - deltaX * offset + direction, .18, z + travel * offset + .35, direction)
+      this.emit('ice', x - deltaX * offset + direction * radius, .18, z + travel * offset + .35 * radius, direction)
     }
   }
 

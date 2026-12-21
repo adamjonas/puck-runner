@@ -1,6 +1,8 @@
 import * as THREE from 'three'
 import { laneBoundaries } from '@shared/tracker-config.json'
 import { createPuckBody } from './avatar-view'
+import { CutWake } from './cut-wake'
+import { ParticleEffects } from './particle-effects'
 import { PUCK_HEIGHT } from './penalty-motion'
 import { shootingStick, puckHalo } from './penalty-rink'
 import { chevrons, circle, groundPlane, paintTexture, shadowTexture } from './rink-art'
@@ -43,31 +45,48 @@ function paintZone(side: -1 | 1) {
   const edge = puckX(side === -1 ? laneBoundaries.leftMax : laneBoundaries.rightMin)
   const width = WIDTH / 2 - Math.abs(edge)
   const x = (edge + side * WIDTH / 2) / 2
+  const outline = new Path2D('M8 8 H440 L504 72 V696 L440 760 H8 Z')
   const ink = paintTexture(512, 768, ctx => {
+    // Leave a straight edge on the exact crossing threshold on each side.
+    if (side < 0) { ctx.translate(512, 0); ctx.scale(-1, 1) }
     const fade = ctx.createLinearGradient(0, 0, 0, 768)
-    fade.addColorStop(0, '#014a91be')
-    fade.addColorStop(.53, '#0289cc64')
-    fade.addColorStop(1, '#0672b72a')
+    fade.addColorStop(0, '#002e61e8')
+    fade.addColorStop(.38, '#00509abf')
+    fade.addColorStop(.63, '#0279b956')
+    fade.addColorStop(1, '#00a3ce4a')
     ctx.fillStyle = fade
-    ctx.fillRect(0, 0, 512, 768)
-    ctx.strokeStyle = '#026799d9'
-    ctx.lineWidth = 11
-    ctx.strokeRect(6, 6, 500, 756)
-    ctx.strokeStyle = '#d4fcffcc'
-    ctx.lineWidth = 3
-    ctx.strokeRect(16, 16, 480, 736)
-    ctx.fillStyle = '#003869a6'
-    for (let i = 0; i < 15; i++) ctx.fillRect(side === -1 ? 466 : 20, 35 + i * 49, 26, 6)
-    ctx.strokeStyle = '#96e5ffb0'
+    ctx.fill(outline)
+    ctx.strokeStyle = '#014d83eb'
+    ctx.lineWidth = 15
+    ctx.stroke(outline)
+    ctx.clip(outline)
+    ctx.strokeStyle = '#70edff'
+    ctx.lineWidth = 8
+    ctx.stroke(outline)
+    ctx.fillStyle = '#c9feffc9'
+    for (let i = 0; i < 15; i++) ctx.fillRect(13, 38 + i * 49, i % 3 ? 13 : 27, 6)
+    ctx.save()
+    ctx.transform(1, 0, -.58, 1, 0, 0)
+    ctx.fillStyle = '#0049776e'
+    for (let x = 420; x < 950; x += 36) ctx.fillRect(x, 722, 19, 51)
+    ctx.fillStyle = '#6ce5ff4d'
+    for (let x = 38; x < 512; x += 52) ctx.fillRect(x, 12, 34, 20)
+    ctx.restore()
+    circle(ctx, 256, 227, 154)
+    ctx.fillStyle = '#011936db'
+    ctx.fill()
+    ctx.strokeStyle = '#92ecffaa'
     ctx.lineWidth = 5
-    circle(ctx, 256, 227, 156)
     ctx.stroke()
-    ctx.lineWidth = 12
-    for (const a of [0, Math.PI]) {
-      ctx.beginPath()
-      ctx.arc(256, 227, 172, a - .48, a + .48)
-      ctx.stroke()
-    }
+    circle(ctx, 256, 227, 135)
+    ctx.strokeStyle = '#4fa7d46b'
+    ctx.lineWidth = 3
+    ctx.stroke()
+    circle(ctx, 256, 227, 192)
+    ctx.setLineDash([3, 22])
+    ctx.strokeStyle = '#cdfaff9c'
+    ctx.lineWidth = 10
+    ctx.stroke()
   })
   const region = groundPlane(width, DEPTH, ink, .017)
   region.position.set(x, .017, CENTER_Z)
@@ -80,19 +99,37 @@ function paintZone(side: -1 | 1) {
   }), .024)
   arrow.position.set(x, .024, CENTER_Z - 1.62)
   arrow.renderOrder = 3
-  const glow = groundPlane(width, DEPTH, paintTexture(128, 256, ctx => {
+  const bezel = groundPlane(4.12, 4.12, paintTexture(384, 384, ctx => {
+    ctx.strokeStyle = '#fff'
+    ctx.lineCap = 'round'
+    for (let i = 0; i < 3; i++) {
+      ctx.beginPath()
+      ctx.lineWidth = 11
+      ctx.arc(192, 192, 171, .16, 1.72)
+      ctx.stroke()
+      ctx.beginPath()
+      ctx.lineWidth = 7
+      ctx.arc(192, 192, 171, 1.85, 1.93)
+      ctx.stroke()
+      ctx.translate(192, 192)
+      ctx.rotate(2 * Math.PI / 3)
+      ctx.translate(-192, -192)
+    }
+  }), .026)
+  bezel.position.set(x, .026, CENTER_Z - 1.62)
+  bezel.renderOrder = 3
+  const glow = groundPlane(width, DEPTH, paintTexture(256, 384, ctx => {
+    if (side < 0) { ctx.translate(256, 0); ctx.scale(-1, 1) }
+    ctx.scale(.5, .5)
     ctx.fillStyle = '#26edbd85'
-    ctx.fillRect(0, 0, 128, 256)
+    ctx.fill(outline)
     ctx.strokeStyle = '#54ffcd'
-    ctx.lineWidth = 10
-    ctx.strokeRect(4, 4, 120, 248)
-    ctx.strokeStyle = '#f8fffb'
-    ctx.lineWidth = 2
-    ctx.strokeRect(9, 9, 110, 238)
+    ctx.lineWidth = 16
+    ctx.stroke(outline)
   }), .021)
   glow.position.set(x, .021, CENTER_Z)
   glow.renderOrder = 2
-  return { side, region, arrow, glow }
+  return { side, region, arrow, glow, bezel }
 }
 
 function centerMarks() {
@@ -130,10 +167,16 @@ export class StickhandleRink {
   private readonly shadow = groundPlane(2.48, 1.9, shadowTexture(), .031)
   private readonly bladeShadow = groundPlane(3.1, .78, shadowTexture(), .032)
 
+  private readonly cut = new CutWake(this.root)
+  private readonly effects = new ParticleEffects(this.root)
+  private last?: StickhandleRun
+  private lastTime = 0
+  private lastX = 0
+
   constructor(scene: THREE.Scene) {
     scene.add(this.root)
     this.root.position.z = Z
-    for (const zone of this.zones) this.root.add(zone.region, zone.arrow, zone.glow)
+    for (const zone of this.zones) this.root.add(zone.region, zone.arrow, zone.glow, zone.bezel)
     this.root.add(centerMarks(), this.halo, this.puck, this.shadow, this.bladeShadow)
     this.puck.scale.setScalar(.433)
     this.halo.renderOrder = 4
@@ -146,6 +189,17 @@ export class StickhandleRink {
     stickhandleCamera(camera)
     camera.position.z += Z
     const x = puckX(rawX)
+    const dt = this.last === run ? run.time - this.lastTime : 0
+    this.cut.update(x, 0, dt, reduced)
+    if (reduced || dt <= 0 || dt > 100) this.effects.reset()
+    else {
+      const dx = x - this.lastX
+      if (Math.abs(dx) > dt * .005) this.effects.spray(x, 0, dx, 0, .46)
+      this.effects.update(dt, 0)
+    }
+    this.last = run
+    this.lastTime = run.time
+    this.lastX = x
     this.puck.position.set(x, PUCK_HEIGHT, 0)
     this.puck.rotation.y = reduced ? 0 : -.21 * x
     this.shadow.position.x = this.halo.position.x = x
@@ -155,13 +209,19 @@ export class StickhandleRink {
     this.stick.rotation.y = this.bladeShadow.rotation.z = angle
     this.bladeShadow.position.set(x + .38 * Math.cos(angle) + .67 * Math.sin(angle), .032,
       .67 * Math.cos(angle) - .38 * Math.sin(angle))
-    for (const { side, arrow, glow } of this.zones) {
+    for (const { side, arrow, glow, bezel } of this.zones) {
       const next = run.side !== side
-      arrow.material.color.setHex(next ? 0xffd54b : 0xcdf6ff)
-      arrow.material.opacity = next ? 1 : .44
-      arrow.position.x = glow.position.x + (reduced || !next ? 0 : side * .14 * Math.sin(run.time * .008))
-      glow.material.opacity = zoneLight(run, side, reduced)
-      glow.visible = glow.material.opacity > 0
+      const flash = zoneLight(run, side, reduced)
+      arrow.material.color.setHex(flash ? 0x72ffda : next ? 0xffd54b : 0xcdf6ff)
+      arrow.material.opacity = next ? 1 : .44 + .56 * flash
+      arrow.position.x = glow.position.x + (reduced || !next ? 0 : side * .085 * Math.sin(run.time * .008))
+      bezel.material.color.copy(arrow.material.color)
+      bezel.material.opacity = next ? 1 : flash
+      bezel.visible = next || flash > 0
+      bezel.scale.setScalar(reduced || next ? 1 : 1 + .24 * (1 - flash))
+      bezel.rotation.z = reduced ? 0 : side * run.time * .00125
+      glow.material.opacity = flash
+      glow.visible = flash > 0
     }
   }
 }

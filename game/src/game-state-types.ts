@@ -7,6 +7,7 @@ export type GameScreenState =
   | 'playing'
   | 'penalty'
   | 'stickhandle'
+  | 'rush'
   | 'paused'
   | 'game_over'
   | 'tutorial'
@@ -14,7 +15,7 @@ export type GameScreenState =
 export interface Obstacle {
   lane: Lane
   y: number
-  type: 'boards' | 'zamboni' | 'crack' | 'snow' | 'gate'
+  type: 'boards' | 'zamboni' | 'crack' | 'snow' | 'gate' | 'defender'
   active: boolean
   passed: boolean
   width: number
@@ -36,7 +37,6 @@ export interface RunState {
   lastSurvivalTick: number
   lastSpeedMilestone: number
   firstCoinAnnounced: boolean
-  dekeUnlockAnnounced: boolean
   onFireAnnounced: boolean
   lastObstacleSpawnTime: number
   nextObstacleSpawnInterval: number

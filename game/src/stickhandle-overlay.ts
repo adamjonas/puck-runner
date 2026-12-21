@@ -3,9 +3,9 @@ import { celebrate } from './game-over-overlay-parts'
 import { reducedEffects } from './graphics-settings'
 import { punch, show, updateText } from './hud-overlay-parts'
 import { icon } from './icons'
+import { encourage } from './encouragement'
 import { formatProfileLabel } from './overlay-utils'
 import type { PlayerProfile } from './profiles'
-import { PAUSE_RESUME_INPUT_WINDOW_MS, TRACKING_CONFIDENCE_MIN } from './runtime-config'
 import { STICKHANDLE_MS, type StickhandleRun } from './stickhandle-run'
 
 const markup = `
@@ -21,6 +21,7 @@ const markup = `
       <div class="sh-track"><i></i></div>
     </div>
     <strong class="sh-ready" role="status"></strong>
+    <div class="cheer sh-cheer" hidden><strong></strong><p class="cheer-line"></p></div>
     <div class="sh-prompt" role="status">
       ${icon('arrow')}<span></span>${icon('arrow')}
     </div>
@@ -50,6 +51,7 @@ export class StickhandleOverlay {
   private readonly root = document.createElement('div')
   private readonly nodes = new Map<string, HTMLElement>()
   private run?: StickhandleRun
+  private hasCheer = false
 
   constructor(parent: HTMLElement, replay?: () => void, menu?: () => void) {
     this.root.className = 'stickhandle'
@@ -79,6 +81,10 @@ export class StickhandleOverlay {
       this.el('.confetti').replaceChildren()
       updateText(this.el('.sh-player'), profile ? formatProfileLabel(profile) : 'Guest')
       updateText(this.el('.sh-best'), profile ? String(run.previousBest) : '–')
+      const cheer = encourage(profile, 'stickhandle')
+      this.hasCheer = !!cheer
+      updateText(this.el('.sh-cheer strong'), profile ? 'Get ready, ' + formatProfileLabel(profile) : '')
+      updateText(this.el('.sh-cheer .cheer-line'), cheer)
     }
     show(this.el('.sh-play'), run.phase !== 'complete')
     if (run.phase === 'complete') {
@@ -86,8 +92,8 @@ export class StickhandleOverlay {
       return
     }
 
-    const fresh = state.trackerConnected && !state.trackingPause && state.lastInputTime > 0 &&
-      state.confidence >= TRACKING_CONFIDENCE_MIN && state.now - state.lastInputTime <= PAUSE_RESUME_INPUT_WINDOW_MS
+    show(this.el('.sh-cheer'), this.hasCheer && run.phase === 'countdown')
+    const fresh = state.trackerConnected && state.trackingFresh()
     const count = this.el('.sh-count')
     if (updateText(count, String(run.count)) && run.count) punch(count, 1.15, 150)
     updateText(this.el('.sh-time'), (Math.ceil(run.remainingMs / 100) / 10).toFixed(1))

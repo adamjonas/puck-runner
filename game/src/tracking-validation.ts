@@ -6,6 +6,7 @@ const object = (value: unknown): value is Record<string, unknown> =>
 const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value)
 const unit = (value: unknown): value is number => finite(value) && value >= 0 && value <= 1
 const nonnegative = (value: unknown): value is number => finite(value) && value >= 0
+const total = (value: unknown): boolean => value === undefined || (nonnegative(value) && Number.isSafeInteger(value))
 
 /** Validate at the trust boundary before malformed measurements can poison filters/state. */
 export function isTrackingInput(value: unknown): value is TrackingInput {
@@ -19,14 +20,15 @@ export function isTrackingInput(value: unknown): value is TrackingInput {
   if (value.cameraConfidence !== undefined && !unit(value.cameraConfidence)) return false
   if (value.playerView !== undefined && typeof value.playerView !== 'boolean') return false
   const sh = value.stickhandling
-  if (sh.touches !== undefined && (!nonnegative(sh.touches) || !Number.isSafeInteger(sh.touches))) return false
+  if (!total(sh.touches) || !total(sh.zoneCrossings)) return false
   if (typeof sh.active !== 'boolean' || typeof sh.cooldown !== 'boolean'
     || !nonnegative(sh.frequency) || !nonnegative(sh.amplitude)) return false
   if (value.debugTiming !== undefined) {
     const timing = value.debugTiming
     if (!object(timing) || !Number.isSafeInteger(timing.frameId) || !nonnegative(timing.frameId)
       || !nonnegative(timing.captureTs) || !nonnegative(timing.detectDoneTs)
-      || !nonnegative(timing.sendTs)) return false
+      || !nonnegative(timing.sendTs) || timing.captureTs > timing.detectDoneTs
+      || timing.detectDoneTs > timing.sendTs) return false
   }
   return true
 }

@@ -2,7 +2,6 @@ import { describe, it, expect, vi } from 'vitest'
 import type { TrackingInput } from '@shared/protocol'
 import { GameState } from './game-state'
 import { isInteractiveEventTarget, shouldSuppressGlobalKeydown } from './dom-utils'
-import { KalmanAxis } from './kalman'
 import { InputManager } from './input'
 
 function makeTarget(
@@ -64,49 +63,24 @@ describe('shouldSuppressGlobalKeydown', () => {
   })
 })
 
-describe('InputManager interpolation', () => {
+describe('InputManager reported position', () => {
   function callHandleInput(manager: InputManager, input: TrackingInput): void {
     ;(manager as unknown as { handleTrackingInput: (v: TrackingInput) => void }).handleTrackingInput(input)
   }
 
-  it('updateInterpolatedPosition updates rawX/rawY from interpolated position', () => {
+  it.each(['playing', 'tutorial', 'calibrating'] as const)('shows the point the phone reported in %s, never a prediction', screen => {
     const state = new GameState()
-    state.screen = 'playing'
+    state.screen = screen
     const manager = new InputManager(state)
-
-    // First sample at t=0
-    callHandleInput(manager, {
-      type: 'input', ts: 1000, raw: { x: 0.2, y: 0.5 },
-      lane: 'left', deke: false, confidence: 0.9,
-      stickhandling: { active: false, cooldown: false, frequency: 0, amplitude: 0 },
-    })
-
-    // Second sample ~33ms later
-    callHandleInput(manager, {
-      type: 'input', ts: 1033, raw: { x: 0.4, y: 0.5 },
-      lane: 'center', deke: false, confidence: 0.9,
-      stickhandling: { active: false, cooldown: false, frequency: 0, amplitude: 0 },
-    })
-
-    // Call updateInterpolatedPosition at a time between samples
-    // The second sample sets curr.ts to performance.now() at that moment,
-    // so we call with now slightly after to get extrapolated value
-    const now = performance.now()
-    manager.updateInterpolatedPosition(now)
-
-    // rawX should have been updated (not still at the stale 0.4 from last input)
-    expect(state.rawX).toBeDefined()
-    expect(state.rawY).toBeDefined()
-  })
-
-  it('updateInterpolatedPosition is no-op when no samples exist', () => {
-    const state = new GameState()
-    const manager = new InputManager(state)
-
-    // rawX/rawY start at defaults
-    manager.updateInterpolatedPosition(performance.now())
-    expect(state.rawX).toBe(0.5)
-    expect(state.rawY).toBe(0.5)
+    for (const [x, now] of [[.2, 1000], [.4, 1016], [.6, 1033]] as const) {
+      manager['handleTrackingInput']({
+        type: 'input', ts: 1000, raw: { x, y: 1 - x },
+        lane: 'center', deke: false, confidence: .9,
+        stickhandling: { active: false, cooldown: false, frequency: 0, amplitude: 0 },
+      }, now)
+    }
+    manager.expireStaleInput(1060)
+    expect([state.rawX, state.rawY]).toEqual([.6, .4])
   })
 
   it('keeps the last reported point in the tracking drill during a sharp reversal', () => {
@@ -119,7 +93,7 @@ describe('InputManager interpolation', () => {
         lane: x < .5 ? 'left' : 'right', deke: false, confidence: .9,
         stickhandling: { active: false, cooldown: false, frequency: 0, amplitude: 0 },
       })
-      manager.updateInterpolatedPosition(state.now + 16)
+      manager.expireStaleInput(state.now + 16)
       expect([state.rawX, state.rawY]).toEqual([x, 1 - x])
     }
   })
@@ -140,24 +114,46 @@ describe('InputManager interpolation', () => {
       expect(state.rawX).toBeCloseTo(playerView ? x : target)
       expect(state.rawY).toBe(.18)
       expect(state.lane).toBe(playerView ? lane : expected)
-      expect(manager.getInterpolatedPosition(5000)?.x).toBeCloseTo(state.rawX)
       expect(original.raw.x).toBe(x)
     }
   })
 
-  it('ages buffered measurements on the same frame clock used by the drill', () => {
+  it('applies the measurement immediately and ages it from capture in the drill', () => {
     const state = new GameState()
     state.screen = 'calibrating'
-    const manager = new InputManager(state, { jitterBufferMs: 20 })
+    const manager = new InputManager(state)
     const input: TrackingInput = {
       type: 'input', ts: 1000, raw: { x: .2, y: .5 },
       lane: 'left', deke: false, confidence: .95,
       stickhandling: { active: false, cooldown: false, frequency: 0, amplitude: 0 },
     }
-    manager['jitterBuffer'].push(input, 1000)
-    manager.processBufferedInput(1020)
-    expect(state.lastInputTime).toBe(1020)
+    manager['receiveTrackingInput']({ ...input, debugTiming: {
+      frameId: 8, captureTs: 6000, detectDoneTs: 6015, sendTs: 6020,
+    } }, 1020)
+    expect(state.rawX).toBe(.2)
+    expect(state.lastInputTime).toBe(1000)
     expect(state.now).toBe(1020)
+    expect(state.trackingFresh(.5, 1199)).toBe(true)
+    expect(state.trackingFresh(.5, 1200)).toBe(false)
+  })
+
+  it('ends an active streak on setup pause or silence, including between display frames', () => {
+    const state = new GameState()
+    state.screen = 'playing'
+    const manager = new InputManager(state)
+    const input: TrackingInput = {
+      type: 'input', ts: 1000, raw: { x: .2, y: .5 },
+      lane: 'left', deke: false, confidence: .95,
+      stickhandling: { active: true, cooldown: false, frequency: 3, amplitude: .08 },
+    }
+    manager['handleTrackingInput'](input, 1000)
+    manager['handleTrackingInput']({ ...input, confidence: 0, trackingPause: 'marking' }, 1016)
+    expect(state.stickhandlingActive).toBe(false)
+    manager['handleTrackingInput'](input, 1032)
+    manager['handleTrackingInput'](input, 1600)
+    expect(state.stickhandlingStreakStart).toBe(1600)
+    manager.expireStaleInput(1850)
+    expect(state.stickhandlingActive).toBe(false)
   })
 
   it.each(['playing', 'tutorial'] as const)('finishes a tracked cut in 80ms in %s without losing protection', screen => {
@@ -196,8 +192,25 @@ describe('InputManager interpolation', () => {
     input['latencyProfiler'].recordClockSyncResponse({ type: 'clock_sync_response', t1: 95, t2: 1000 }, 105)
     input['receiveTrackingInput'](packet, 390)
     expect(state.lastInputTime).toBe(0)
+    // Even a 5 ms network hop cannot make a shot buffered on the phone fresh.
     input['receiveTrackingInput']({ ...packet, debugTiming: { ...packet.debugTiming!, frameId: 5, sendTs: 1295 } }, 400)
+    expect(state.lastInputTime).toBe(0)
+    input['receiveTrackingInput']({ ...packet, debugTiming: { frameId: 6, captureTs: 1130, detectDoneTs: 1190, sendTs: 1260 } }, 430)
+    expect(state.lastInputTime).toBe(0)
+    input['receiveTrackingInput']({ ...packet, debugTiming: { frameId: 7, captureTs: 1300, detectDoneTs: 1310, sendTs: 1320 } }, 440)
     expect(state.rawX).toBe(.2)
+    expect(state.lastInputTime).toBe(400)
+  })
+
+  it('uses phone processing time to reject stale shots even before clock sync', () => {
+    const state = new GameState()
+    const input = new InputManager(state)
+    input['receiveTrackingInput']({
+      type: 'input', ts: 1000, raw: { x: .2, y: .1 }, lane: 'left', deke: true, confidence: .95,
+      stickhandling: { active: false, cooldown: false, frequency: 0, amplitude: 0 },
+      debugTiming: { frameId: 1, captureTs: 1000, detectDoneTs: 1050, sendTs: 1201 },
+    }, 350)
+    expect(state.lastInputTime).toBe(0)
   })
 
   it('computes a rate per second after a delayed display frame', () => {
@@ -208,30 +221,6 @@ describe('InputManager interpolation', () => {
     expect(input.inputRate).toBe(15)
   })
 
-  it('predicts position forward from Kalman velocity', () => {
-    const state = new GameState()
-    state.screen = 'playing'
-    const manager = new InputManager(state)
-
-    const accessor = manager as unknown as {
-      kalmanX: KalmanAxis | null
-      kalmanY: KalmanAxis | null
-      lastKalmanTime: number
-    }
-
-    const kalmanX = new KalmanAxis(0.4)
-    const kalmanY = new KalmanAxis(0.5)
-    ;(kalmanX as unknown as { v: number }).v = 4
-    ;(kalmanY as unknown as { v: number }).v = -2
-
-    accessor.kalmanX = kalmanX
-    accessor.kalmanY = kalmanY
-    accessor.lastKalmanTime = 100
-
-    manager.updateInterpolatedPosition(150)
-    expect(state.rawX).toBeCloseTo(0.6, 2)
-    expect(state.rawY).toBeCloseTo(0.4, 2)
-  })
 })
 
 describe('InputManager adaptive confidence', () => {
@@ -312,7 +301,7 @@ describe('continuous game-over gestures', () => {
     manager['handleTrackingInput'](right, 1000)
     manager['handleTrackingInput'](right, 1150)
     expect(state.gameOverActionProgress).toBeGreaterThan(0)
-    manager.processBufferedInput(1400)
+    manager.expireStaleInput(1400)
     expect(state.gameOverActionProgress).toBe(0)
     expect(state.gameOverAction).toBeNull()
     manager['handleTrackingInput'](right, 1500)
@@ -336,37 +325,11 @@ describe('continuous game-over gestures', () => {
 })
 
 describe('InputManager resetTrackingState', () => {
-  it('clears filter state and buffered input', () => {
+  it('clears the touch baseline', () => {
     const state = new GameState()
-    const manager = new InputManager(state, { jitterBufferMs: 50 })
-    const accessor = manager as unknown as {
-      kalmanX: KalmanAxis | null
-      kalmanY: KalmanAxis | null
-      lastKalmanTime: number
-      prevDeke: boolean
-      jitterBuffer: { push: (value: TrackingInput, now: number) => void; buffer: Array<unknown> }
-    }
-
-    accessor.kalmanX = new KalmanAxis(0.25)
-    accessor.kalmanY = new KalmanAxis(0.75)
-    accessor.lastKalmanTime = 123
-    accessor.prevDeke = true
-    accessor.jitterBuffer.push({
-      type: 'input',
-      ts: 1000,
-      raw: { x: 0.8, y: 0.5 },
-      lane: 'right',
-      deke: false,
-      confidence: 0.9,
-      stickhandling: { active: false, cooldown: false, frequency: 0, amplitude: 0 },
-    }, 1000)
-
+    const manager = new InputManager(state)
+    state.touchBaseline = 12
     manager.resetTrackingState()
-
-    expect(accessor.kalmanX).toBeNull()
-    expect(accessor.kalmanY).toBeNull()
-    expect(accessor.lastKalmanTime).toBe(0)
-    expect(accessor.prevDeke).toBe(false)
-    expect(accessor.jitterBuffer.buffer.length).toBe(0)
+    expect(state.touchBaseline).toBeNull()
   })
 })

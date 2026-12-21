@@ -1,24 +1,30 @@
 import { reducedEffects, setReducedEffects } from './graphics-settings'
-import { isAudioMuted, setAudioMuted } from './audio'
+import { wireSoundButton } from './sound-button'
 import type { GameState } from './game-state'
-import { addProfile, BUILTIN_PROFILES, deleteProfile, loadProfiles, type PlayerProfile } from './profiles'
+import {
+  addProfile, BUILTIN_PROFILES, deleteProfile, findProfile, loadProfiles, resetProfileStats, type PlayerProfile,
+} from './profiles'
 import { PENALTY_SHOTS } from './penalty-series'
 import { icon } from './icons'
 import { mountIceSpray, skaterCard, titleMarkup } from './title-overlay-parts'
+import { PlayerPageView } from './player-page'
+
+/** Matches the columns of `.skaters` in title.css. */
+const SKATERS_PER_ROW = 3
 
 export function resolveSelectedProfile(
   selectedProfile: string | null,
   profiles: PlayerProfile[],
 ): string | null {
-  return profiles.some((profile) => profile.name === selectedProfile) ? selectedProfile : null
+  return findProfile(selectedProfile, profiles)?.name ?? null
 }
 
 interface TitleOverlayViewOptions {
   root: HTMLDivElement
   onStart: () => void
   onPenalty?: () => void
+  onRush?: () => void
   onStickhandle?: () => void
-  onPractice: () => void
   onTrackingCheck?: () => void
 }
 
@@ -33,6 +39,7 @@ export class TitleOverlayView {
   private connected?: boolean
   private highScore = -1
   private profiles: PlayerProfile[] = []
+  private readonly playerPage: PlayerPageView
 
   constructor(options: TitleOverlayViewOptions) {
     this.overlay.className = 'title-screen'
@@ -45,10 +52,16 @@ export class TitleOverlayView {
     this.connection = this.get('.connection')
     this.get('.start-run').onclick = options.onStart
     this.get('.start-penalty').onclick = options.onPenalty ?? null
+    this.get('.start-rush').onclick = options.onRush ?? null
     this.get('.start-stickhandle').onclick = options.onStickhandle ?? null
-    this.get('.practice').onclick = options.onPractice
     this.get('.check-tracking').onclick = options.onTrackingCheck ?? null
     mountIceSpray(this.get('.ice-spray'))
+    this.playerPage = new PlayerPageView(this.overlay, {
+      onPlay: options.onStart,
+      onPenalty: options.onPenalty ?? (() => {}),
+      onRush: options.onRush ?? (() => {}),
+    })
+    this.get('.page-link').onclick = () => this.openPlayerPage()
 
     for (const dialog of [this.roster, this.settings]) {
       dialog.querySelector('button.close')!.addEventListener('click', () => dialog.close())
@@ -74,7 +87,36 @@ export class TitleOverlayView {
       }
       this.select(saved)
     }
-    this.get('.settings').onclick = () => this.settings.showModal()
+    this.get('.add-skater').onclick = () => {
+      this.renderRoster()
+      error.textContent = ''
+      input.value = ''
+      this.roster.showModal()
+      // With only the family on the list there is nothing to look through first.
+      if (this.profiles.length === BUILTIN_PROFILES.length) input.focus()
+    }
+    const resetStatus = this.get('.reset-status')
+    this.get('.settings').onclick = () => {
+      resetStatus.textContent = ''
+      this.settings.showModal()
+    }
+    this.get('.reset-stats').append(...BUILTIN_PROFILES.map(({ name }) => {
+      const reset = document.createElement('button')
+      reset.className = 'secondary'
+      reset.innerHTML = icon('trash')
+      reset.append(`Reset ${name}’s stats`)
+      reset.onclick = () => {
+        if (!window.confirm(`Reset ${name}’s stats? Their high score, runs played, best combo and Penalty Shot, Stickhandle and Defender Rush bests are cleared. This cannot be undone.`)) return
+        resetProfileStats(name)
+        this.profiles = loadProfiles()
+        this.selected = this.profiles.find(p => p.name === this.getSelectedProfile()) ?? null
+        // The board shows the best score among the skaters, which may have just been cleared.
+        if (this.state) this.state.highScore = Math.max(0, ...this.profiles.map(p => p.highScore))
+        this.renderSkaters()
+        resetStatus.textContent = `${name}’s stats are reset.`
+      }
+      return reset
+    }))
     const toggle = this.get('.toggle')
     const syncEffects = () => {
       document.documentElement.dataset.reducedEffects = String(reducedEffects())
@@ -82,17 +124,7 @@ export class TitleOverlayView {
     }
     syncEffects()
     toggle.onclick = () => { setReducedEffects(!reducedEffects()); syncEffects() }
-    const audio = this.get('.audio')
-    const updateSound = () => {
-      audio.title = isAudioMuted() ? 'Unmute sound' : 'Mute sound'
-      audio.setAttribute('aria-label', audio.title)
-      audio.innerHTML = icon(isAudioMuted() ? 'muted' : 'sound')
-    }
-    updateSound()
-    audio.onclick = () => {
-      setAudioMuted(!isAudioMuted())
-      updateSound()
-    }
+    wireSoundButton(this.get<HTMLButtonElement>('.audio'))
   }
 
   private get<T extends HTMLElement = HTMLElement>(selector: string): T {
@@ -104,6 +136,7 @@ export class TitleOverlayView {
       if (!this.overlay.hidden) {
         if (this.roster.open) this.roster.close()
         if (this.settings.open) this.settings.close()
+        this.playerPage.close()
         this.overlay.hidden = true
       }
       return
@@ -141,6 +174,14 @@ export class TitleOverlayView {
     return this.profiles.find(p => p.name.toLowerCase() === name.toLowerCase()) ?? null
   }
 
+  private openPlayerPage(): void {
+    if (!this.selected) return
+    // Scores may have changed since the roster was last read.
+    this.profiles = loadProfiles()
+    this.selected = this.profiles.find(p => p.name === this.selected?.name) ?? null
+    if (this.selected) this.playerPage.open(this.selected)
+  }
+
   private select(profile: PlayerProfile | null): void {
     this.selected = profile
     if (this.state) this.state.playerName = profile?.name ?? ''
@@ -157,29 +198,16 @@ export class TitleOverlayView {
   }
 
   private renderSkaters(): void {
-    const list = this.get('.skaters')
-    const shown = this.profiles.slice(0, 2)
-    if (this.selected && !shown.includes(this.selected)) shown[1] = this.selected
-    list.replaceChildren(...shown.map(profile => this.makeCard(profile)))
     const player = this.selected
     const penalty = player?.penaltyBest === undefined ? '' : ' · Goals ' + player.penaltyBest + '/' + PENALTY_SHOTS
     const handles = player?.stickhandleBest === undefined ? '' : ' · Handles ' + player.stickhandleBest
     this.get('.current-player').textContent = player ? 'Best ' + player.highScore.toLocaleString() + penalty + handles : 'Guest'
-    const manage = document.createElement('button')
-    manage.className = 'skater add-skater'
-    manage.title = this.profiles.length > 2 ? 'All players' : 'Add player'
-    manage.setAttribute('aria-label', manage.title)
-    manage.innerHTML = icon('plus')
-    if (this.profiles.length > 2) manage.append(String(this.profiles.length - 2))
-    manage.onclick = () => {
-      this.renderRoster()
-      this.get('.form-error').textContent = ''
-      const input = this.get<HTMLInputElement>('input')
-      input.value = ''
-      this.roster.showModal()
-      if (this.profiles.length === 2) input.focus()
-    }
-    list.append(manage)
+    const link = this.get('.page-link')
+    link.hidden = !player
+    link.firstElementChild!.textContent = player ? player.name + '’s page' : ''
+    // Every saved player has a card here, three to a row. The menu scales down to keep extra rows on screen.
+    this.get('.skaters').replaceChildren(...this.profiles.map(profile => this.makeCard(profile)))
+    this.overlay.style.setProperty('--skater-rows', String(Math.ceil(this.profiles.length / SKATERS_PER_ROW)))
   }
 
   private renderRoster(): void {

@@ -245,7 +245,7 @@ describe('checkCollisions', () => {
 
     placeObstacle(state, { lane: 'center', y: 0.75, type: 'boards' })
 
-    const result = checkCollisions(state, performance.now())
+    const result = checkCollisions(state)
     expect(result).toBe('hit')
   })
 
@@ -256,7 +256,7 @@ describe('checkCollisions', () => {
 
     placeObstacle(state, { lane: 'right', y: 0.75, type: 'boards' })
 
-    const result = checkCollisions(state, performance.now())
+    const result = checkCollisions(state)
     expect(result).toBeNull()
   })
 
@@ -273,23 +273,8 @@ describe('checkCollisions', () => {
       width: 2,
     })
 
-    const result = checkCollisions(state, performance.now())
+    const result = checkCollisions(state)
     expect(result).toBe('hit')
-  })
-
-  it('returns "deke_success" when avatar is invincible via deke', () => {
-    const state = makePlayingState()
-    state.lane = 'center'
-    state.avatarX = GameState.LANE_X.center
-    // Make deke invincibility active: set dekeInvincibleUntil to the future
-    state.dekeInvincibleUntil = performance.now() + 5000
-
-    placeObstacle(state, { lane: 'center', y: 0.75, type: 'boards' })
-
-    const now = performance.now()
-    const result = checkCollisions(state, now)
-    expect(result).toBe('deke_success')
-    expect(state.lastDekeSuccessTime).toBe(now)
   })
 
   it('skips collision during lane transition (isLaneTransitioning)', () => {
@@ -301,7 +286,7 @@ describe('checkCollisions', () => {
 
     placeObstacle(state, { lane: 'center', y: 0.75, type: 'boards' })
 
-    const result = checkCollisions(state, performance.now())
+    const result = checkCollisions(state)
     // During lane transition, the hit zone collision is skipped
     expect(result).toBeNull()
   })
@@ -315,7 +300,7 @@ describe('checkCollisions', () => {
     // PLAYER_Y=0.75, HIT_THRESHOLD=0.05, so y > 0.80 means it has passed
     placeObstacle(state, { lane: 'right', y: 0.81, type: 'boards' })
 
-    const result = checkCollisions(state, performance.now())
+    const result = checkCollisions(state)
     expect(result).toBe('passed')
   })
 
@@ -326,7 +311,7 @@ describe('checkCollisions', () => {
     state.lives = 3
 
     placeObstacle(state, { lane: 'center', y: 0.75, type: 'boards' })
-    checkCollisions(state, performance.now())
+    checkCollisions(state)
 
     expect(state.lives).toBe(2)
   })
@@ -337,7 +322,7 @@ describe('checkCollisions', () => {
     state.avatarX = GameState.LANE_X.center
 
     const obs = placeObstacle(state, { lane: 'center', y: 0.75, type: 'boards' })
-    checkCollisions(state, performance.now())
+    checkCollisions(state)
 
     expect(obs.passed).toBe(true)
   })
@@ -350,7 +335,7 @@ describe('checkCollisions', () => {
 
     placeObstacle(state, { lane: 'center', y: 0.75, type: 'boards', passed: true })
 
-    const result = checkCollisions(state, performance.now())
+    const result = checkCollisions(state)
     expect(result).toBeNull()
     expect(state.lives).toBe(3) // no life lost
   })
@@ -363,7 +348,7 @@ describe('checkCollisions', () => {
     const obs = placeObstacle(state, { lane: 'center', y: 0.75, type: 'boards' })
     obs.active = false
 
-    const result = checkCollisions(state, performance.now())
+    const result = checkCollisions(state)
     expect(result).toBeNull()
   })
 
@@ -382,7 +367,7 @@ describe('checkCollisions', () => {
       movingSpeed: 0.001,
     })
 
-    const result = checkCollisions(state, performance.now())
+    const result = checkCollisions(state)
     expect(result).toBe('hit')
   })
 
@@ -401,7 +386,7 @@ describe('checkCollisions', () => {
       movingSpeed: 0.001,
     })
 
-    const result = checkCollisions(state, performance.now())
+    const result = checkCollisions(state)
     expect(result).toBeNull()
   })
 })
