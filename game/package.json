@@ -7,6 +7,7 @@
     "dev": "vite",
     "build": "npm run check:shared-config && tsc && vite build",
     "check:shared-config": "node scripts/generate-shared-config.mjs --check",
+    "play": "npm run build && vite preview",
     "preview": "vite preview",
     "test": "vitest",
     "test:run": "vitest run",

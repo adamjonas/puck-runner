@@ -50,7 +50,6 @@ export interface ResetStateValues {
   stickhandlingFrequency: number
   stickhandlingStreakStart: number
   stickhandlingLastActiveTime: number
-  silkyMittsAwarded: boolean
   pendingTouches: number
   touchStreak: number
   lastTouchTime: number
@@ -59,9 +58,8 @@ export interface ResetStateValues {
   coinStreak: number
   multiplier: number
   lastCoinCollectTime: number
-  comboText: string
-  comboTextUntil: number
   isNewHighScore: boolean
+  isTopScore: boolean
   gameOverAction: GameOverAction
   gameOverActionStartedAt: number
   gameOverActionProgress: number
@@ -103,7 +101,6 @@ export function createResetStateValues(): ResetStateValues {
     stickhandlingFrequency: 0,
     stickhandlingStreakStart: 0,
     stickhandlingLastActiveTime: 0,
-    silkyMittsAwarded: false,
     pendingTouches: 0,
     touchStreak: 0,
     lastTouchTime: 0,
@@ -112,9 +109,8 @@ export function createResetStateValues(): ResetStateValues {
     coinStreak: 0,
     multiplier: 1,
     lastCoinCollectTime: 0,
-    comboText: '',
-    comboTextUntil: 0,
     isNewHighScore: false,
+    isTopScore: false,
     gameOverAction: null,
     gameOverActionStartedAt: 0,
     gameOverActionProgress: 0,
@@ -205,23 +201,23 @@ export function updateGameOverActionState(state: GameOverActionState): GameOverA
 export function resolveLifeLost(params: {
   lives: number
   score: number
+  /** The top of the board: the best run of any saved player. */
   highScore: number
-}): { lives: number; screen: 'playing' | 'game_over'; highScore: number; isNewHighScore: boolean } {
+  /** The best run of the skater who is playing. Null for a guest, who has none to beat and is not on the board. */
+  personalBest: number | null
+}): { lives: number; screen: 'playing' | 'game_over'; highScore: number; isNewHighScore: boolean; isTopScore: boolean } {
   const lives = params.lives - 1
   if (lives > 0) {
-    return {
-      lives,
-      screen: 'playing',
-      highScore: params.highScore,
-      isNewHighScore: false,
-    }
+    return { lives, screen: 'playing', highScore: params.highScore, isNewHighScore: false, isTopScore: false }
   }
 
-  const isNewHighScore = params.score > params.highScore
+  const isNewHighScore = params.personalBest !== null && params.score > params.personalBest
+  const isTopScore = isNewHighScore && params.score > params.highScore
   return {
     lives,
     screen: 'game_over',
-    highScore: isNewHighScore ? params.score : params.highScore,
+    highScore: isTopScore ? params.score : params.highScore,
     isNewHighScore,
+    isTopScore,
   }
 }

@@ -1,4 +1,6 @@
-import { EventEmitter } from 'node:events'
+import { EventEmitter, once } from 'node:events'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import type { WriteStream } from 'node:fs'
 import { WebSocket } from 'ws'
 import { describe, expect, it, vi } from 'vitest'
@@ -6,16 +8,19 @@ import config from '../../shared/tracker-config.json'
 import { CONFIDENCE, MESSAGE_TYPES, type ServerMessage } from '../../shared/protocol'
 import { TRACKING_CONFIDENCE_MIN, TRACKING_CONFIDENCE_SOLID } from '../src/runtime-config'
 import { PENALTY_CONFIDENCE } from '../src/penalty-series'
-import { createRelay } from './ws-plugin'
+import { attachRelay, createRelay, wsRelayPlugin } from './ws-plugin'
 
 function client() {
   const send = vi.fn<(data: string | Buffer, options?: { binary: boolean }) => void>()
-  const socket = Object.assign(new EventEmitter(), { readyState: Number(WebSocket.OPEN), send })
+  const socket = Object.assign(new EventEmitter(), {
+    readyState: Number(WebSocket.OPEN), send, terminate: vi.fn(() => { socket.emit('close') }),
+  })
   return {
     socket: socket as unknown as WebSocket, send,
     messages: () => send.mock.calls.map(([data]) => JSON.parse(String(data))),
     publish: (message: ServerMessage) => socket.emit('message', Buffer.from(JSON.stringify(message))),
     close: () => socket.emit('close'),
+    terminate: socket.terminate,
     closing: () => { socket.readyState = WebSocket.CLOSING },
   }
 }
@@ -122,5 +127,60 @@ describe('tracker relay', () => {
     game.publish({ type: MESSAGE_TYPES.clockSyncRequest, t1: 11 })
     expect(write.mock.calls).toEqual([[JSON.stringify(response) + '\n']])
     expect(game.messages()).toEqual([{ type: 'tracker_connected' }, response])
+  })
+
+  it('drops a phone on Wi-Fi so it reconnects over a cable that is ready, and only that phone', () => {
+    const connect = createRelay()
+    const game = client(), old = client(), phone = client(), wired = client()
+    connect(game.socket, 'game')
+    connect(old.socket, 'tracker', '192.168.1.20')
+    connect(phone.socket, 'tracker', '192.168.1.20')
+    old.close()
+    for (let beat = 0; beat < 2; beat++) connect.preferCable('169.254.10.20')
+    expect(phone.terminate).not.toHaveBeenCalled()
+    connect.preferCable('169.254.10.20')
+    expect(phone.terminate).toHaveBeenCalledOnce()
+    connect(wired.socket, 'tracker', '169.254.10.20')
+    for (let beat = 0; beat < 60; beat++) connect.preferCable('169.254.10.20')
+    expect(wired.terminate).not.toHaveBeenCalled()
+    expect(game.terminate).not.toHaveBeenCalled()
+    expect(game.messages()).toEqual([
+      { type: 'tracker_connected' }, { type: 'tracker_disconnected' }, { type: 'tracker_connected' },
+    ])
+  })
+
+  it('serves the game and its finished build from the same relay', async () => {
+    const plugin = wsRelayPlugin()
+    expect(typeof plugin.configureServer).toBe('function')
+    expect(typeof plugin.configurePreviewServer).toBe('function')
+
+    const server = createServer()
+    attachRelay(server, { refuseOthers: true })
+    server.listen(0, '127.0.0.1')
+    await once(server, 'listening')
+    const { port } = server.address() as AddressInfo
+    const open = async (path: string) => {
+      const socket = new WebSocket(`ws://127.0.0.1:${port}${path}`)
+      const inbox: unknown[] = []
+      socket.on('message', data => inbox.push(JSON.parse(String(data))))
+      await once(socket, 'open')
+      return { socket, inbox }
+    }
+    try {
+      const game = await open('/ws/game')
+      const tracker = await open('/ws/tracker?from=phone')
+      tracker.socket.send('{"type":"input","ts":1}')
+      game.socket.send('{"type":"clock_sync_request","t1":4}')
+      await vi.waitFor(() => {
+        expect(game.inbox).toEqual([{ type: 'tracker_connected' }, { type: 'input', ts: 1 }])
+        expect(tracker.inbox).toEqual([{ type: 'clock_sync_request', t1: 4 }])
+      })
+      // A page left open from `npm run dev` keeps asking for its reload socket. Answer at once.
+      const stale = new WebSocket(`ws://127.0.0.1:${port}/`)
+      await expect(once(stale, 'open')).rejects.toThrow()
+    } finally {
+      server.closeAllConnections()
+      server.close()
+    }
   })
 })

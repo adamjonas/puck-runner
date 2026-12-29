@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest'
 import type { Announcer } from './announcer'
+import { RUSH_WAVES } from './defender-rush'
 import { isAudioMuted, muteAudio, setAudioMuted, unmuteAudio } from './audio'
 import { GameState } from './game-state'
 import { setReducedEffects } from './graphics-settings'
@@ -29,7 +30,7 @@ afterEach(() => {
   storage.clear()
 })
 
-it('calls a missed dodge, stickhandle or double team a steal in Defender Rush', () => {
+it('calls a missed dodge, deke or double team a steal in Defender Rush', () => {
   const state = new GameState()
   const view = new OverlayController()
   state.startRush()
@@ -40,33 +41,84 @@ it('calls a missed dodge, stickhandle or double team a steal in Defender Rush', 
     run.update(run.duration)
     view.update(state, announcer)
     expect(el('.rush-call strong').textContent).toBe('Stolen!')
+    expect(el('.rush-call span').textContent).toBe(run.deke ? 'Cross both ways between the gold zones' : 'Get out of red before contact')
     expect(el('.rush-call').dataset.tone).toBe('red')
     misses.add(run.kind)
     run.update(run.duration)
   }
-  expect([...misses]).toEqual(['dodge', 'protect', 'trap'])
+  expect([...misses]).toEqual(['dodge', 'stickhandle', 'trap'])
 })
 
-it('switches to a single named zone and hides reversal controls for the second half of Defender Rush', () => {
+it('names the safe zones for dodges and the pair for each stickhandling wave', () => {
   const state = new GameState()
   const view = new OverlayController()
   state.startRush()
   const run = state.rush!
-  while (run.wave < 6) run.update(run.duration)
   view.update(state, announcer)
-  expect(el('.rush-handle').hidden).toBe(false)
-  expect(el('.rush-call strong').textContent).toBe('Stickhandle in center')
-  for (let wave = 7; wave <= 12; wave++) {
-    run.update(run.duration)
-    run.update(run.duration)
+  expect(el('.rush-call strong').textContent).toBe('Get ready')
+  expect(el('.options').textContent).toContain('15 waves')
+  expect(el('.rush-marks').children).toHaveLength(15)
+  expect(el('.rush-call span').textContent).toBe('Dodge into green • Stickhandle between gold zones')
+  // Keyboard practice has a button for each direction and nothing else.
+  expect(Array.from(document.querySelectorAll('.rush-keys button'), button => button.textContent?.trim())).toEqual(['← Left', 'Right →'])
+  run.update(run.duration)
+  for (let wave = 1; wave <= RUSH_WAVES; wave++) {
     view.update(state, announcer)
-    expect(el('.rush-call strong').textContent).toMatch(/^Dodge to (left|right|center)$/)
-    expect(el('.rush-handle').hidden).toBe(true)
-    expect(el('.rush-zone b').hidden).toBe(true)
+    expect(el('.rush-wave').textContent).toBe(wave + ' / 15')
+    if (run.deke) {
+      expect(el('.rush-call').dataset.tone).toBe('gold')
+      const [a, b] = run.deke.pair
+      expect(el('.rush-call span').textContent).toBe('Stickhandle · ' + a + ' ↔ ' + b + ' · 0 / 2')
+      if (!run.deke.next) run.move(a)
+      const start = run.lane
+      const target = run.deke.next!
+      view.update(state, announcer)
+      expect(el('.rush-call strong').textContent).toBe('Go ' + (target === 'center' ? 'to center' : target))
+      run.move(target)
+      view.update(state, announcer)
+      expect(el('.rush-call strong').textContent).toBe('Back ' + (start === 'center' ? 'to center' : start))
+      expect(el('.rush-call span').textContent).toContain('1 / 2')
+      run.move(start)
+      view.update(state, announcer)
+      expect(el('.rush-call').dataset.tone).toBe('green')
+      expect(el('.rush-call span').textContent).toContain('Defender cuts ' + (run.threats[0].lane === 'center' ? 'to center' : run.threats[0].lane))
+      run.update(run.duration)
+      view.update(state, announcer)
+      expect(el('.rush-call strong').textContent).toBe('Clean deke!')
+      run.update(run.duration)
+      continue
+    }
+    const doubled = wave === 5 || wave > 6
+    expect(el('.rush-call strong').textContent, 'wave ' + wave)
+      .toMatch(doubled ? /^Dodge to (left|right|center)$/ : /^Dodge to (left|center) or (center|right)$/)
+    expect(el('.rush-call span').textContent).toBe(doubled ? 'Two defenders • One open zone' : 'Move into a green zone')
+    expect(el('.rush-call').dataset.tone).toBe('cyan')
+    expect(el('.rush-call').textContent).not.toMatch(/stickhandl|reversal|gold/i)
+    run.update(run.duration)
+    run.update(run.duration)
   }
-  state.startRush()
+  expect(run.phase).toBe('complete')
   view.update(state, announcer)
-  expect(el('.rush-handle').hidden).toBe(false)
+  expect(el('.rush-final').textContent).not.toMatch(/stickhandl|reversal/i)
+})
+
+it('shows the zone a tracked ball is in, with no count of touches beside it', () => {
+  const state = new GameState()
+  state.trackerConnected = true
+  const view = new OverlayController()
+  state.startRush()
+  // A ball the phone can see.
+  state.syncTime(1500)
+  Object.assign(state, { lastInputTime: 1480, confidence: .9 })
+  const run = state.rush!
+  run.track('left', 1)
+  for (let i = 0; i < 3; i++) run.update(run.duration)
+  expect(run.wave).toBe(2)
+  view.update(state, announcer)
+  expect(el('.rush-zone').closest('[hidden]')).toBeNull()
+  expect(el('.rush-zone').textContent).toBe('Your zone · left')
+  expect(el('.rush-call strong').textContent).not.toBe('Touch count missing')
+  expect(el('.rush-keys').hidden).toBe(true)
 })
 
 it('launches Defender Rush, shows a live objective, and supports replay and menu', () => {
@@ -84,21 +136,20 @@ it('launches Defender Rush, shows a live objective, and supports replay and menu
   run.update(3000)
   paint()
   expect(el('.rush-call').textContent).toContain('Dodge')
-  for (let i = 0; i < 4; i++) run.update(run.duration)
-  run.handle()
+  el('.rush-right').click()
   paint()
-  expect(el('.rush-call').textContent).toContain('Stickhandle')
-  expect(el('.rush-call').textContent).toContain('1 / 2')
-  run.handle()
-  paint()
-  expect(el('.rush-call strong').textContent).toBe('Hold center')
-  expect(el('.rush-call span').textContent).toBe('Defender cuts ' + run.threats[0].lane)
+  expect(el('.rush-call strong').textContent).toBe('Hold right')
+  expect(el('.rush-call span').textContent).toBe('You’re clear • Stay out of red')
+  expect(el('.rush-call').dataset.tone).toBe('green')
   run.update(run.duration)
   paint()
-  expect(el('.rush-call strong').textContent).toBe('Clean deke!')
+  expect(el('.rush-call strong').textContent).toBe('Clean dodge!')
+  expect(el('.rush-score').textContent).toBe('1')
   run.update(90000)
   paint()
   expect(el('.rush-final').hidden).toBe(false)
+  expect(el('.rush-total').textContent).toBe('1 / 15 waves')
+  expect(el('.rush-best').textContent).toBe('Cora #15 · Best 1')
   el('.rush-replay').click()
   paint()
   expect(state.rush?.phase).toBe('countdown')
@@ -223,8 +274,23 @@ it('returns to the selected skater after penalty shots and displays both persona
   expect(el('.current-player').textContent).toBe('Best 0 · Goals 4/5')
 })
 
+it('takes a removed player’s score off the board', () => {
+  addProfile('Maya')
+  updateProfile('Maya', 5000)
+  updateProfile('Colby', 300)
+  const state = new GameState()
+  state.highScore = 5000
+  const view = new OverlayController()
+  view.update(state, announcer)
+  el('[aria-label="Add or remove players"]').click()
+  vi.spyOn(window, 'confirm').mockReturnValue(true)
+  el('[aria-label="Remove Maya"]').click()
+  expect(findProfile('Maya')).toBeUndefined()
+  expect(state.highScore).toBe(300)
+})
+
 it('resets one family skater’s stats from the settings, only after asking', () => {
-  updateProfile('Cora', 900, 'hat trick')
+  updateProfile('Cora', 900)
   recordPenaltyResult('Cora', 4)
   updateProfile('Colby', 300)
   const state = new GameState()
@@ -244,7 +310,7 @@ it('resets one family skater’s stats from the settings, only after asking', ()
 
   confirm.mockReturnValue(true)
   buttons[0].click()
-  expect(findProfile('Cora')).toMatchObject({ highScore: 0, gamesPlayed: 0, bestCombo: '' })
+  expect(findProfile('Cora')).toMatchObject({ highScore: 0, gamesPlayed: 0 })
   expect(findProfile('Cora')?.penaltyBest).toBeUndefined()
   expect(findProfile('Colby')?.highScore).toBe(300)
   expect(el('.reset-status').textContent).toBe('Cora’s stats are reset.')
@@ -468,6 +534,11 @@ it('shows coin progress and lives, collapses timing details, and hides callouts 
   expect(el('.callout').textContent).toContain('Hit')
   expect(el('.signal strong').textContent).toBe('Tracking')
   expect(el('#latency').hidden).toBe(true)
+  el('.signal button').click()
+  // A mouse press must not leave the button holding the keyboard: Space and Enter are for the game.
+  el('.signal button').focus()
+  el('.signal button').dispatchEvent(new MouseEvent('click', { detail: 1, bubbles: true }))
+  expect(document.activeElement).not.toBe(el('.signal button'))
   el('.signal button').click()
   s.syncTime(1820)
   view.update(s, announcer)

@@ -32,9 +32,18 @@ beforeEach(() => {
 it('stores a separate best, ignores invalid scores, and includes it in profile reset', () => {
   expect(recordRushResult('cora', 7)?.rushBest).toBe(7)
   recordRushResult('Cora', 4)
-  expect(recordRushResult('Cora', 13)).toBeNull()
+  expect(recordRushResult('Cora', 16)).toBeNull()
   expect(loadProfiles().find(p => p.name === 'Cora')).toMatchObject({ rushBest: 7, highScore: 0, gamesPlayed: 0 })
   expect(resetProfileStats('Cora')?.rushBest).toBeUndefined()
+})
+
+it('keeps a previous 12-wave best and accepts new Rush scores through 15', () => {
+  storage.set('puck-runner-profiles', JSON.stringify([{ ...BUILTIN_PROFILES[0], rushBest: 12 }]))
+  expect(loadProfiles().find(p => p.name === 'Cora')?.rushBest).toBe(12)
+  for (const score of [13, 14, 15]) {
+    expect(recordRushResult('Cora', score)?.rushBest).toBe(score)
+    expect(loadProfiles().find(p => p.name === 'Cora')?.rushBest).toBe(score)
+  }
 })
 
 describe('stickhandle records', () => {
@@ -171,9 +180,29 @@ describe('loadProfiles', () => {
       name: 'Wayne',
       highScore: 999,
       gamesPlayed: 9,
-      bestCombo: 'LEGACY',
       tutorialComplete: true,
     })
+  })
+
+  it('loads players saved with a best combo and players saved without one, and drops the combo', () => {
+    storage.set(SCORE_RESET_MIGRATION_KEY, '1')
+    storage.set('puck-runner-profiles', JSON.stringify([
+      { name: 'Cora', highScore: 240, gamesPlayed: 5, bestCombo: 'COAST TO COAST', tutorialComplete: true },
+      { name: 'Wayne', highScore: 999, gamesPlayed: 9, tutorialComplete: true },
+    ]))
+    const profiles = loadProfiles()
+    expect(profiles.find(p => p.name === 'Cora')).toMatchObject({ highScore: 240, gamesPlayed: 5 })
+    expect(profiles.find(p => p.name === 'Wayne')).toMatchObject({ highScore: 999, gamesPlayed: 9 })
+    for (const profile of profiles) expect(profile).not.toHaveProperty('bestCombo')
+  })
+
+  it('still saves the empty combo that a copy of the game from before 28 December needs to read a player', () => {
+    addProfile('Wayne')
+    recordRunResult('Wayne', { score: 40 })
+    const saved = JSON.parse(storage.get('puck-runner-profiles')!) as Record<string, unknown>[]
+    expect(saved.map(p => p.name)).toEqual(['Cora', 'Colby', 'Caleb', 'Wayne'])
+    expect(saved.every(p => p.bestCombo === '')).toBe(true)
+    expect(loadProfiles().find(p => p.name === 'Wayne')).toMatchObject({ highScore: 40, gamesPlayed: 1 })
   })
 
   it('has Caleb as a family skater with his photo and number 26', () => {
@@ -204,7 +233,6 @@ describe('loadProfiles', () => {
       avatar: '/avatars/caleb.jpg',
       highScore: 430,
       gamesPlayed: 6,
-      bestCombo: 'THE DANGLE',
       tutorialComplete: true,
       penaltyBest: 3,
     })
@@ -250,19 +278,56 @@ describe('loadProfiles', () => {
       name: 'Cora',
       highScore: 0,
       gamesPlayed: 5,
-      bestCombo: 'THE SNIPE',
     })
     expect(profiles[1]).toMatchObject({
       name: 'Colby',
       highScore: 0,
       gamesPlayed: 2,
-      bestCombo: 'WHEELS',
     })
     expect(profiles[3]).toMatchObject({
       name: 'Wayne',
       highScore: 999,
     })
     expect(storage.get(SCORE_RESET_MIGRATION_KEY)).toBe('1')
+  })
+})
+
+describe('saved players the game cannot use', () => {
+  it('keeps a copy of data it cannot read before starting over', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    storage.set('puck-runner-profiles', '[{"name":"Cora","highScore":900')
+    expect(loadProfiles()).toEqual(BUILTIN_PROFILES)
+    expect(storage.get('puck-runner-profiles-damaged')).toBe('[{"name":"Cora","highScore":900')
+    storage.set('puck-runner-profiles', '{"name":"Cora","highScore":901}')
+    expect(loadProfiles()).toEqual(BUILTIN_PROFILES)
+    expect(storage.get('puck-runner-profiles-damaged')).toBe('{"name":"Cora","highScore":901}')
+    warn.mockRestore()
+  })
+
+  it('keeps a copy when it has to leave one player out', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const raw = JSON.stringify([{ name: 'Wayne', highScore: '999', gamesPlayed: 9 }, { name: 'Maya', highScore: 5, gamesPlayed: 1 }])
+    storage.set('puck-runner-profiles', raw)
+    expect(loadProfiles().map(p => p.name)).toEqual(['Cora', 'Colby', 'Caleb', 'Maya'])
+    expect(storage.get('puck-runner-profiles-damaged')).toBe(raw)
+    expect(warn).toHaveBeenCalledOnce()
+    warn.mockRestore()
+  })
+
+  it('keeps this visit’s scores when the browser will not save them, and saves them when it can', () => {
+    recordRunResult('Cora', { score: 100 })
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const setItem = vi.spyOn(localStorage, 'setItem').mockImplementation(() => { throw new DOMException('full', 'QuotaExceededError') })
+    try {
+      expect(recordRunResult('Cora', { score: 250 })?.highScore).toBe(250)
+      expect(loadProfiles()[0]).toMatchObject({ name: 'Cora', highScore: 250, gamesPlayed: 2 })
+    } finally {
+      setItem.mockRestore()
+      warn.mockRestore()
+    }
+    recordRunResult('Cora', { score: 10 })
+    expect(JSON.parse(storage.get('puck-runner-profiles')!)[0]).toMatchObject({ name: 'Cora', highScore: 250, gamesPlayed: 3 })
+    expect(loadProfiles()[0]).toMatchObject({ highScore: 250, gamesPlayed: 3 })
   })
 })
 
@@ -274,7 +339,6 @@ describe('addProfile', () => {
       name: 'Wayne',
       highScore: 0,
       gamesPlayed: 0,
-      bestCombo: '',
       tutorialComplete: false,
     })
 
@@ -311,13 +375,12 @@ describe('deleteProfile', () => {
 
 describe('updateProfile', () => {
   it('updates a builtin profile and persists the changes', () => {
-    const updated = updateProfile('Cora', 500, 'THE SNIPE', true)
+    const updated = updateProfile('Cora', 500, true)
 
     expect(updated).toMatchObject({
       name: 'Cora',
       highScore: 500,
       gamesPlayed: 1,
-      bestCombo: 'THE SNIPE',
       tutorialComplete: true,
       avatar: '/avatars/cora.jpg',
       jerseyNumber: 15,
@@ -354,13 +417,12 @@ describe('getLeaderboard', () => {
 
 describe('recordRunResult', () => {
   it('increments games played and preserves tutorial progress updates separately', () => {
-    const result = recordRunResult('Cora', { score: 250, combo: 'TOP SHELF' })
+    const result = recordRunResult('Cora', { score: 250 })
 
     expect(result).toMatchObject({
       name: 'Cora',
       highScore: 250,
       gamesPlayed: 1,
-      bestCombo: 'TOP SHELF',
       tutorialComplete: false,
     })
   })
@@ -368,7 +430,7 @@ describe('recordRunResult', () => {
 
 describe('resetProfileStats', () => {
   it('clears every score and best, and keeps the skater, their tutorial progress and everyone else', () => {
-    updateProfile('Cora', 1200, 'hat trick', true)
+    updateProfile('Cora', 1200, true)
     recordPenaltyResult('Cora', 4)
     recordStickhandleResult('Cora', 37)
     updateProfile('Colby', 300)

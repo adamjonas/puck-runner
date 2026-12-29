@@ -7,12 +7,13 @@ import { ParticleEffects } from './particle-effects'
 import { FaceDeck } from './face-deck'
 import { faceTextures } from './face-library'
 import { PenaltyGoalie } from './penalty-goalie'
-import { bladePosition, flightHeight, penaltyCamera, puckPosition } from './penalty-motion'
-import { clamp01, NET, smoothStep, type PenaltySeries } from './penalty-series'
+import type { DuelName } from './penalty-duel'
+import { bladePosition, flightHeight, penaltyView, puckPosition } from './penalty-motion'
+import { clamp01, NET, type PenaltySeries } from './penalty-series'
 import { circle, groundPlane, paintTexture, shadowTexture } from './rink-art'
 import { ShotTrail } from './shot-trail'
 
-const GOAL_Z = -35
+const GOAL_Z = -NET.puckStartZ
 
 export function shootingStick(parent: THREE.Group): THREE.Mesh {
   const shaft = new HockeyModel()
@@ -90,7 +91,8 @@ export function puckHalo(): THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMater
 export class PenaltyRink {
   readonly root = new THREE.Group()
   private readonly goal = new HockeyGoal(this.root)
-  private readonly goalie = new PenaltyGoalie(this.root)
+  private readonly goalies = new Map<DuelName | 'solo', PenaltyGoalie>()
+  private goalie!: PenaltyGoalie
   private readonly faces = new FaceDeck(faceTextures)
   private readonly accent = new THREE.MeshBasicMaterial({ color: 0x21f3ff })
   private readonly puck = createPuckBody(this.accent)
@@ -128,9 +130,15 @@ export class PenaltyRink {
 
   update(s: PenaltySeries, camera: THREE.PerspectiveCamera, reduced: boolean): void {
     this.root.visible = true
-    // Someone new is in goal for each series.
-    if (s !== this.last) this.goalie.wear(this.faces.deal()[0] ?? null)
     if (s !== this.last || this.attempt !== s.attempt) {
+      // Reuse the same two dressed goalies across turns and rematches.
+      const name = s.duel?.goalie.name
+      const key = name ?? 'solo'
+      if (this.goalie) this.goalie.root.visible = false
+      if (!this.goalies.has(key)) this.goalies.set(key, new PenaltyGoalie(this.root, name))
+      this.goalie = this.goalies.get(key)!
+      this.goalie.root.visible = true
+      if (s !== this.last && !s.duel) this.goalie.wear(this.faces.deal()[0] ?? null)
       this.last = s
       this.attempt = s.attempt
       this.lastTime = s.time
@@ -141,11 +149,11 @@ export class PenaltyRink {
     }
     const dt = s.time - this.lastTime
     const dx = s.puckX - this.previousX
-    const puck = puckPosition(s)
+    const puck = puckPosition(s, reduced)
     this.positionCamera(s, camera, reduced)
     this.goal.update(s, reduced)
     this.goalie.update(s, reduced, puck.x)
-    this.guide(s, reduced)
+    this.guide(s, reduced, puck.z)
     const held = !s.shot
     this.puck.position.set(puck.x, puck.y, puck.z)
     this.puck.scale.setScalar(held ? .433 : .433 - .16 * clamp01(s.phase === 'flight' ? s.phaseMs / 125 : 1))
@@ -156,10 +164,10 @@ export class PenaltyRink {
     this.shadow.material.opacity = Math.max(.35, 1 - puck.y * .33)
     this.halo.visible = held
     this.halo.position.x = s.puckX
-    this.halo.position.z = s.puckZ
+    this.halo.position.z = puck.z
     this.halo.material.color.setHex(s.open ? 0x22ff98 : 0xffffff)
     this.moveStick(s, reduced)
-    this.cut.update(s.puckX, s.puckZ, dt, reduced || !held)
+    this.cut.update(s.puckX, puck.z, dt, reduced || !held)
     this.trail.update(s, reduced)
 
     if (reduced || dt > 100) this.effects.reset()
@@ -179,9 +187,8 @@ export class PenaltyRink {
   }
 
   private positionCamera(s: PenaltySeries, camera: THREE.PerspectiveCamera, reduced: boolean): void {
-    const closing = reduced ? 0 : smoothStep(s.progress) * (1 - s.resetProgress)
-    const lens = penaltyCamera(camera.aspect, closing)
-    camera.position.set(0, lens.height, GOAL_Z + lens.distance)
+    const lens = penaltyView(s, camera.aspect, reduced)
+    camera.position.set(lens.sway, lens.height, GOAL_Z + lens.distance)
     camera.rotation.x = -lens.pitch
     if (camera.fov !== lens.fov) {
       camera.fov = lens.fov
@@ -192,7 +199,8 @@ export class PenaltyRink {
   private moveStick(s: PenaltySeries, reduced: boolean): void {
     this.stick.visible = this.stickShadow.visible = !s.shot || !reduced
     if (!this.stick.visible) return
-    const { x, y, z, follow } = bladePosition(s)
+    const { x, y, z: bladeZ, follow } = bladePosition(s)
+    const z = reduced ? NET.puckEndZ : bladeZ
     this.stick.position.set(x, y, z)
     this.stick.rotation.set(-.185 * follow, -.142 + .045 * x + follow * .29, -.21 * follow)
     this.stickShadow.position.set(x + .42, .037, z + .75)
@@ -200,7 +208,7 @@ export class PenaltyRink {
     this.stickShadow.material.opacity = .68 * (1 - follow)
   }
 
-  private guide(series: PenaltySeries, reduced: boolean): void {
+  private guide(series: PenaltySeries, reduced: boolean, carryZ: number): void {
     const active = !series.shot
     const open = series.open
     for (let i = 0; i < 2; i++) {
@@ -222,7 +230,7 @@ export class PenaltyRink {
     for (let i = 0; i < this.dots.count; i++) {
       const t = (i + 1.6 + (reduced ? 0 : (series.time / 175) % 1)) / (this.dots.count + 2.5)
       this.pose.position.set(series.puckX + (series.aim * NET.targetX - series.puckX) * t,
-        flightHeight(t), series.puckZ * (1 - t))
+        flightHeight(t), carryZ * (1 - t))
       this.pose.updateMatrix()
       this.dots.setMatrixAt(i, this.pose.matrix)
     }

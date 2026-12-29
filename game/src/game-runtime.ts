@@ -8,6 +8,7 @@ import {
   BALL_LOST_GRACE_MS,
   recentTrackingSample,
   TRACKING_CONFIDENCE_MIN,
+  PAUSE_RESUME_INPUT_WINDOW_MS,
 } from './runtime-config'
 import type { RunScoringSystem } from './run-scoring-system'
 import { pauseGuidance, TrackingRecovery } from './tracking-recovery'
@@ -28,6 +29,7 @@ export class GameRuntime {
   private pausedAt: number | null = null
   private resumeScreen: 'playing' | 'tutorial' | 'penalty' | 'stickhandle' | 'rush' = 'playing'
   private recovery = new TrackingRecovery()
+  private lastFrameAt: number | null = null
 
   constructor(
     private readonly state: GameState,
@@ -35,9 +37,12 @@ export class GameRuntime {
   ) {}
 
   update(now: number, dt: number): void {
+    const gap = this.lastFrameAt === null ? 0 : now - this.lastFrameAt
+    this.lastFrameAt = now
     this.state.syncTime(now)
     if (!['playing', 'paused', 'tutorial', 'penalty', 'stickhandle', 'rush'].includes(this.state.screen)) {
       this.trackingLostSince = null
+      this.state.ballUnseen = false
       this.pausedAt = null
       this.recovery.reset()
       this.state.trackingRecoveryText = ''
@@ -84,6 +89,8 @@ export class GameRuntime {
     }
 
     if (this.state.screen === 'playing') {
+      // A hidden tab draws no frames. The run picks up where it was, no faster.
+      if (gap > PAUSE_RESUME_INPUT_WINDOW_MS) this.leaveOut(gap - dt)
       this.updatePlaying(now, dt)
     }
 
@@ -119,7 +126,9 @@ export class GameRuntime {
     this.state.elapsed = now - this.state.startTime
     this.state.updateSpeed()
 
-    if (this.shouldPauseForLostTracking(now)) {
+    const lost = this.shouldPauseForLostTracking(now)
+    this.state.ballUnseen = this.trackingLostSince !== null
+    if (lost) {
       this.pause(now, 'playing')
       return
     }
@@ -189,15 +198,7 @@ export class GameRuntime {
     this.state.trackingRecoveryText = this.state.trackingPause && recentTrackingSample(this.state.lastInputTime, now)
       ? pauseGuidance[this.state.trackingPause] : result.text
     if (!result.ready) return
-    const duration = this.pausedAt === null ? 0 : now - this.pausedAt
-    this.state.startTime += duration
-    // Preserve remaining gameplay timers; paused time never earns points.
-    for (const key of ['transitionEnd', 'comboTextUntil'] as const) {
-      if (this.state[key] > 0) this.state[key] += duration
-    }
-    for (const key of ['lastSurvivalTick', 'lastObstacleSpawnTime', 'lastCoinSpawnTime'] as const) {
-      if (this.state.run[key] > 0) this.state.run[key] += duration
-    }
+    this.leaveOut(this.pausedAt === null ? 0 : now - this.pausedAt)
     this.state.resetStickhandling()
     this.state.touchBaseline = null
     this.state.pendingTouches = 0
@@ -206,6 +207,15 @@ export class GameRuntime {
     this.trackingLostSince = null
     this.state.trackingRecoveryText = ''
     this.recovery.reset()
+  }
+
+  /** Time the run did not see, such as a pause or a hidden tab, moves no clock and earns no points. */
+  private leaveOut(duration: number): void {
+    this.state.startTime += duration
+    if (this.state.transitionEnd > 0) this.state.transitionEnd += duration
+    for (const key of ['lastSurvivalTick', 'lastObstacleSpawnTime', 'lastCoinSpawnTime'] as const) {
+      if (this.state.run[key] > 0) this.state.run[key] += duration
+    }
   }
 
   private updatePerformanceMetrics(now: number): void {

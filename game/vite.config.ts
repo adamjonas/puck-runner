@@ -46,4 +46,10 @@ export default defineConfig({
     host: '0.0.0.0', // Allow connections from other devices on the network
     port: 5173,
   },
+  // `npm run play`: the finished build, on the port the iPhone app expects.
+  preview: {
+    host: '0.0.0.0',
+    port: 5173,
+    strictPort: true,
+  },
 })

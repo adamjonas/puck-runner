@@ -245,7 +245,7 @@ export function checkCollisions(state: GameState): CollisionResult {
         continue
       }
 
-      if (state.isLaneTransitioning) continue
+      if (state.isLaneTransitioning || state.ballUnseen) continue
 
       // Obstacle passed through player — collision
       state.loseLife()
@@ -259,8 +259,9 @@ export function checkCollisions(state: GameState): CollisionResult {
 
     if (!isPlayerOverlapping(obs, state)) continue
 
-    // A lane change in progress protects the player
-    if (state.isLaneTransitioning) continue
+    // A lane change in progress protects the player. So does a ball the phone
+    // cannot see: a skater nobody can steer must not lose a life.
+    if (state.isLaneTransitioning || state.ballUnseen) continue
 
     // Collision!
     obs.passed = true

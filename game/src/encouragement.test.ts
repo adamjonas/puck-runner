@@ -4,6 +4,14 @@ import { CHEER_MODES, encourage, encouragementsFor, type CheerMode } from './enc
 const cora = { name: 'Cora' }, colby = { name: 'Colby' }, caleb = { name: 'Caleb' }, maya = { name: 'Maya' }
 
 describe('encouragementsFor', () => {
+  it('treats a player called constructor or toString like any other new player', () => {
+    for (const name of ['constructor', 'toString', '__proto__']) {
+      for (const mode of CHEER_MODES) {
+        expect(encouragementsFor({ name }, mode)).toEqual(encouragementsFor(maya, mode).map(line => line.replaceAll('Maya', name)))
+      }
+    }
+  })
+
   it('gives Cora and Colby the family’s own lines on every starting screen', () => {
     for (const mode of CHEER_MODES) {
       expect(encouragementsFor(cora, mode)).toContain('No one works harder than the Jonases')

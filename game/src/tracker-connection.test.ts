@@ -99,3 +99,24 @@ it('keeps malformed frames away from the game and applies the next good one', ()
   expect(state.lastInputTime).toBeGreaterThan(0)
   input.destroy()
 })
+
+it('reports a fault in the game’s own handling of a message, and keeps listening', () => {
+  const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+  const fault = new Error('bug in the game')
+  const handlers = {
+    onRelayChange: vi.fn(), onTrackingInput: vi.fn(() => { throw fault }), onClockSyncResponse: vi.fn(),
+    onTrackerConnected: vi.fn(), onTrackerDisconnected: vi.fn(),
+  }
+  const connection = new TrackerConnection(handlers)
+  connection.connect()
+  FakeSocket.last.receive('not json')
+  expect(error).not.toHaveBeenCalled()
+  FakeSocket.last.receive(sample())
+  FakeSocket.last.receive(sample())
+  expect(error).toHaveBeenCalledOnce() // once, not sixty times a second
+  expect(error.mock.calls[0]).toContain(fault)
+  FakeSocket.last.receive({ type: 'tracker_connected' })
+  expect(handlers.onTrackerConnected).toHaveBeenCalledOnce()
+  connection.destroy()
+  error.mockRestore()
+})

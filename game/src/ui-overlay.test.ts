@@ -7,7 +7,6 @@ function makeProfile(name: string): PlayerProfile {
     name,
     highScore: 0,
     gamesPlayed: 0,
-    bestCombo: '',
     tutorialComplete: false,
   }
 }

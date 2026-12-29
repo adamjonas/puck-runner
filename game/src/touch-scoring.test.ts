@@ -6,6 +6,7 @@ import { GameState } from './game-state'
 import { InputManager } from './input'
 import { RunScoringSystem } from './run-scoring-system'
 import { playSound } from './audio'
+import { PLAYER_Y } from './collision-geometry'
 
 vi.mock('./audio', () => ({ playSound: vi.fn(), muteAudio: vi.fn() }))
 
@@ -51,6 +52,37 @@ describe('in-lane touch scoring', () => {
     expect(state.pendingTouches).toBe(0)
     expect(state.touchStreak).toBe(10)
     expect(playSound).not.toHaveBeenCalled()
+  })
+
+  it('pays touches and nothing more for a long spell of stickhandling', () => {
+    const announcer = new Announcer()
+    scoring = new RunScoringSystem(state, announcer)
+    for (let now = 1000; now <= 8000; now += 100) {
+      const touches = Math.floor((now - 1000) / 250)
+      packet(now, touches, { stickhandling: { active: true, cooldown: false, frequency: 4, amplitude: .1, touches } })
+      step(now)
+      announcer.update(now)
+      expect(announcer.getCurrentText()).toBeNull()
+    }
+    expect(state.stickhandlingActive).toBe(true) // the skater still shows it
+    expect(state.score).toBe(28 + 7) // 28 touches and seven seconds survived
+    expect(playSound).not.toHaveBeenCalled()
+  })
+
+  it('pays the coins and nothing more for coins in all three lanes', () => {
+    const announcer = new Announcer()
+    scoring = new RunScoringSystem(state, announcer)
+    state.run.firstCoinAnnounced = true
+    for (const [i, lane] of (['left', 'center', 'right'] as const).entries()) {
+      state.lane = lane
+      state.coins.push({ lane, y: PLAYER_Y, active: true, collected: false })
+      step(1100 + i * 200)
+      announcer.update(1100 + i * 200)
+    }
+    expect(state.coins.every(coin => coin.collected)).toBe(true)
+    expect(state.score).toBe(30)
+    expect(announcer.getCurrentText()).toBeNull()
+    expect(vi.mocked(playSound).mock.calls.map(([sound]) => sound)).toEqual(['coin', 'coin', 'coin'])
   })
 
   it('uses a fresh baseline for an older client, a restart, and a tracker reconnect', () => {
@@ -115,14 +147,14 @@ describe('in-lane touch scoring', () => {
     expect([state.touchStreak, state.pendingTouches, state.lastTouchTime]).toEqual([0, 0, 0])
   })
 
-  it('awards only survival and SILKY MITTS for 60 s with an unchanged active counter', () => {
+  it('awards only survival for 60 s with an unchanged active counter', () => {
     for (let now = 1000; now <= 61000; now += 100) {
       packet(now, 5, { stickhandling: { active: true, cooldown: false, frequency: 4.5, amplitude: .05, touches: 5 } })
       step(now)
     }
-    expect(state.score).toBe(60 + 50)
+    expect(state.score).toBe(60)
     expect(state.touchStreak).toBe(0)
-    expect(playSound).toHaveBeenCalledExactlyOnceWith('silky_mitts')
+    expect(playSound).not.toHaveBeenCalled()
   })
 
   it('simulates six touches per second only when S is toggled on without a phone', () => {

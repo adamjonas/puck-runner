@@ -335,7 +335,6 @@ describe('createProfileAvatar()', () => {
     name: 'Cora',
     highScore: 0,
     gamesPlayed: 0,
-    bestCombo: '',
     tutorialComplete: false,
     jerseyNumber: 12,
   }

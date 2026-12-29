@@ -79,7 +79,6 @@
   clip-path: polygon(.29em 0,100% 0,calc(100% - .29em) 100%,0 100%);
 }
 .callout.hit strong { background: #7d1e0c; border-color: var(--fire); }
-.callout.bonus strong { color: var(--gold); border-color: var(--gold); }
 .lesson {
   position: absolute; inset: var(--margin) 14% auto; text-align: center; margin: auto;
   width: fit-content; max-width: 72%; padding: .76em 1.8em .9em; background: var(--board);

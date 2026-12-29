@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { PerspectiveCamera, Vector3 } from 'three'
-import { flightPoint, penaltyCamera, PUCK_HEIGHT, puckPosition } from './penalty-motion'
+import { flightPoint, penaltyCamera, penaltyView, PUCK_HEIGHT, puckPosition } from './penalty-motion'
 import { NET, PenaltySeries, type PenaltyEvent, type Side } from './penalty-series'
 import { TRACKED_MOVE_MS } from './runtime-config'
 
@@ -199,24 +199,28 @@ describe('penalty shot with a tracked ball', () => {
     expect(s.controls).toBe('ball')
   }
 
-  it.each([-1, 1] as const)('releases the puck by itself once a cut from side %i has beaten the goalie', side => {
+  it.each([-1, 1] as const)('carries a winning cut from side %i all the way to zero before shooting once', side => {
     const events: PenaltyEvent[] = []
     const s = new PenaltySeries(0, name => events.push(name))
     drawOut(s, side)
-    s.update(700)
+    s.update(s.clockMs - 800)
     expect(s.committed).toBe(side)
     expect(s.shot).toBeNull()
-    s.track(-side as Side, .9, 1000)
+    s.track(-side as Side, .9, s.time + 250)
     expect(s.open).toBe(true)
-    // The puck is carried across first, so the shot leaves from the open side.
-    s.update(TRACKED_MOVE_MS - 5)
+    s.update(TRACKED_MOVE_MS)
+    expect(s.puckX).toBeCloseTo(-side * NET.carryX)
+    expect(s.shot).toBeNull()
+    s.shoot()
+    s.update(s.remainingMs - 5)
     expect(s.shot).toBeNull()
     s.update(5)
     expect(s.phase).toBe('flight')
     expect(s.shot?.goal).toBe(true)
     expect(s.shot?.originX).toBeCloseTo(-side * NET.carryX)
     expect(s.shot?.targetX).toBe(-side * NET.targetX)
-    expect(s.remainingMs).toBeGreaterThan(0)
+    expect(s.remainingMs).toBe(0)
+    expect(s.shot!.originZ).toBe(NET.puckEndZ)
     expect(events).toEqual(['cut', 'cut', 'release'])
     s.update(400)
     expect(s.results).toEqual([true])
@@ -235,16 +239,19 @@ describe('penalty shot with a tracked ball', () => {
     expect(s.shot?.feedback).toMatch(/wait/i)
   })
 
-  it('scores with the next fake after an early cut', () => {
+  it('lets an early fake set up another move but waits for shooting range before committing', () => {
     const s = new PenaltySeries()
     drawOut(s, -1)
     s.update(150)
     s.track(1, .9, 400)
     s.update(700)
+    expect(s.committed).toBe(0)
+    expect(s.open).toBe(false)
+    s.update(s.remainingMs - 700)
     expect(s.committed).toBe(1)
     expect(s.shot).toBeNull()
-    s.track(-1, .9, 1100)
-    s.update(TRACKED_MOVE_MS)
+    s.track(-1, .9, s.time + 250)
+    s.update(s.remainingMs)
     expect(s.shot?.goal).toBe(true)
     expect(s.shot?.targetX).toBe(-NET.targetX)
   })
@@ -252,10 +259,10 @@ describe('penalty shot with a tracked ball', () => {
   it('holds the shot when a winning cut is taken straight back, and says why if time runs out', () => {
     const s = new PenaltySeries()
     drawOut(s, -1)
-    s.update(700)
-    s.track(1, .9, 1000)
+    s.update(s.clockMs - 750)
+    s.track(1, .9, s.time + 250)
     s.update(40)
-    s.track(-1, .9, 1040)
+    s.track(-1, .9, s.time + 250)
     s.update(400)
     expect(s.shot).toBeNull()
     s.update(s.remainingMs)
@@ -263,7 +270,7 @@ describe('penalty shot with a tracked ball', () => {
     expect(s.shot?.feedback).toMatch(/stay on the open side/i)
   })
 
-  it('wins all five shots on cuts alone', () => {
+  it('can win all five with one cut at the cue, with no shot gesture', () => {
     const s = new PenaltySeries()
     let now = 0
     for (let i = 0; i < 5; i++) {
@@ -272,9 +279,17 @@ describe('penalty shot with a tracked ball', () => {
       s.track(0, .9, now += 150)
       s.track(side, .9, now += 50)
       s.track(side, .9, now += 50)
-      s.update(900)
-      s.track(-side as Side, .9, now += 900)
-      s.update(TRACKED_MOVE_MS)
+      while (!s.committed && s.remainingMs > 0) s.update(5)
+      expect(s.remainingMs).toBeGreaterThanOrEqual(700)
+      expect(s.remainingMs).toBeLessThanOrEqual(1200)
+      s.update(330)
+      s.track(-side as Side, .9, now + s.elapsed)
+      s.update(s.remainingMs - 5)
+      expect(s.shot).toBeNull()
+      expect(s.open).toBe(true)
+      now += s.clockMs
+      s.update(5)
+      expect(s.remainingMs).toBe(0)
       expect(s.shot?.goal).toBe(true)
       s.update(2300)
       now += 2300
@@ -285,6 +300,93 @@ describe('penalty shot with a tracked ball', () => {
 })
 
 describe('penalty rink geometry', () => {
+  it('glides through the release and holds the view on the net until the next attempt', () => {
+    const s = new PenaltySeries()
+    const view = () => penaltyView(s, 16 / 9, false)
+    const start = view()
+    const fixed = penaltyView(s, 16 / 9, true)
+    s.cut(1)
+    s.update(s.clockMs - 5)
+    const before = view()
+    s.update(5)
+    const release = view()
+    s.update(5)
+    const glide = view()
+    expect(glide.distance).toBeLessThan(release.distance)
+    expect(release.distance - glide.distance).toBeCloseTo(before.distance - release.distance, 3)
+    expect(penaltyView(s, 16 / 9, true)).toEqual(fixed)
+    s.update(400)
+    const result = view()
+    expect(result.distance).toBeLessThan(glide.distance)
+    expect(result.distance).toBeGreaterThan(release.distance - 1.1)
+    s.update(1600)
+    expect(s.phase).toBe('result')
+    expect(view()).toEqual(result)
+    s.update(150)
+    expect(s.phase).toBe('ready')
+    expect(view()).toEqual(start)
+  })
+
+  it('keeps the puck in the fixed view in reduced effects, including an early manual shot', () => {
+    const s = new PenaltySeries()
+    const fixed = () => puckPosition(s, true)
+    const center = fixed()
+    expect(center.z).toBe(NET.puckEndZ)
+    s.cut(1)
+    s.update(850)
+    expect(fixed().z).toBe(center.z)
+    const release = fixed()
+    s.shoot()
+    expect(fixed()).toEqual(release)
+    s.update(100)
+    expect(fixed().z).toBeLessThan(release.z)
+    expect(fixed().z).toBeGreaterThan(NET.contactZ)
+    s.update(180)
+    expect(fixed()).toEqual(puckPosition(s))
+  })
+
+  it('carries the puck from center ice past the blue line and into shooting range on the clock', () => {
+    const s = new PenaltySeries()
+    expect(s.puckZ).toBe(35)
+    s.cut(1)
+    s.update(2000)
+    expect(s.puckZ).toBeGreaterThan(35 - 14.4)
+    s.update(1400)
+    expect(s.puckZ).toBeLessThan(35 - 14.4)
+    s.update(s.remainingMs)
+    expect(s.shot!.originZ).toBe(NET.puckEndZ)
+    expect(puckPosition(s).z).toBe(NET.puckEndZ)
+    s.update(2300)
+    expect(s.puckZ).toBe(35)
+  })
+
+  it.each([390 / 844, 4 / 3, 16 / 9])('brings the goalie steadily closer while keeping the puck in reach at %f', aspect => {
+    const camera = new PerspectiveCamera(50, aspect, .15, 320)
+    const first = penaltyCamera(aspect, 0)
+    let lastDistance = Infinity, lastWidth = 0, firstWidth = 0
+    for (let i = 0; i <= 40; i++) {
+      const progress = i / 40
+      const lens = penaltyCamera(aspect, progress)
+      camera.position.set(0, lens.height, lens.distance)
+      camera.rotation.x = -lens.pitch
+      camera.fov = lens.fov
+      camera.updateProjectionMatrix()
+      camera.updateMatrixWorld()
+      const width = new Vector3(NET.halfWidth, NET.height / 2, 0).project(camera).x
+      if (!i) firstWidth = width
+      expect(lens.distance).toBeLessThan(lastDistance)
+      expect(width).toBeGreaterThan(lastWidth)
+      expect(lens.fov).toBeCloseTo(first.fov)
+      const puckZ = NET.puckStartZ + (NET.puckEndZ - NET.puckStartZ) * progress
+      expect(lens.distance - puckZ).toBeGreaterThan(9)
+      expect(lens.distance - puckZ).toBeLessThan(15)
+      lastWidth = width
+      lastDistance = lens.distance
+    }
+    expect(first.distance - lastDistance).toBeGreaterThan(28)
+    expect(lastWidth / firstWidth).toBeGreaterThan(2.5)
+  })
+
   it.each([0, 210])('keeps a cross-crease goal inside the mesh with a %ims release delay', delay => {
     const s = new PenaltySeries()
     s.cut(-1)

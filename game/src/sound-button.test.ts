@@ -60,3 +60,16 @@ it('tells whoever is listening at the moment of the press, so music can start in
   button.click()
   expect(heard).toEqual([false])
 })
+
+it('lets go of the keyboard after a mouse or finger press, so Space still starts the game', () => {
+  const button = add()
+  button.focus()
+  button.dispatchEvent(new MouseEvent('click', { detail: 1, bubbles: true }))
+  expect(isAudioMuted()).toBe(false)
+  expect(document.activeElement).not.toBe(button)
+  // Pressed from the keyboard, it keeps the place the player tabbed to.
+  button.focus()
+  button.click()
+  expect(isAudioMuted()).toBe(true)
+  expect(document.activeElement).toBe(button)
+})

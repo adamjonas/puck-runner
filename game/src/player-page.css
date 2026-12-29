@@ -6,8 +6,9 @@
   font-size: clamp(15px, 1.32vw, 30px); pointer-events: auto;
 }
 .player-page[open] { display: grid; grid-template-columns: minmax(0, .82fr) minmax(0, 1fr); }
-.player-page[data-theme=lightning] { --stage: #0b0d0c; --team: #19a84e; --trim: #f5c41c; }
-.player-page[data-theme=zamboni] { --stage: #062a4f; --team: var(--cyan); --trim: var(--fire); }
+/* The same colours go on the skater's card at the end of a game (results.css). */
+.player-page[data-theme=lightning], .star-card[data-theme=lightning] { --stage: #0b0d0c; --team: #19a84e; --trim: #f5c41c; }
+.player-page[data-theme=zamboni], .star-card[data-theme=zamboni] { --stage: #062a4f; --team: var(--cyan); --trim: var(--fire); }
 .pp-close { position: absolute; z-index: 3; top: 1.1em; left: 1.1em; }
 .pp-sound { position: absolute; z-index: 3; top: 1.1em; right: 1.1em; }
 

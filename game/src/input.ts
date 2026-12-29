@@ -8,6 +8,7 @@ import {
 import { PAUSE_RESUME_INPUT_WINDOW_MS, recentTrackingSample, TRACKING_CONFIDENCE_MIN, TRACKING_CONFIDENCE_SOLID } from './runtime-config'
 import { LatencyProfiler } from './latency-profiler'
 import { KeyboardInput } from './keyboard-input'
+import type { PenaltyMode } from './penalty-series'
 import { TrackerConnection } from './tracker-connection'
 import { resolveTouchDelta } from './scoring-rules'
 
@@ -29,7 +30,7 @@ interface InputManagerOptions {
   onLatencyExportRequested?: () => void
   onStartRequested?: (now: number) => void
   onReplayRequested?: (now: number) => void
-  onPenaltyRequested?: () => void
+  onPenaltyRequested?: (mode: PenaltyMode) => void
   onRushRequested?: () => void
   onStickhandleRequested?: () => void
   onMenuRequested?: () => void
@@ -82,7 +83,7 @@ export class InputManager {
     this.keyboardInput = new KeyboardInput(this.state, {
       onLatencyExportRequested: options.onLatencyExportRequested,
       onStartRequested: options.onStartRequested,
-      onPenaltyRequested: options.onPenaltyRequested,
+      onPenaltyRequested: mode => this.requestPenalty(mode),
       onRushRequested: options.onRushRequested,
       onStickhandleRequested: options.onStickhandleRequested,
       onMenuRequested: options.onMenuRequested,
@@ -91,6 +92,11 @@ export class InputManager {
 
   private readonly trackerConnection: TrackerConnection
   private readonly keyboardInput: KeyboardInput
+
+  private requestPenalty(mode: PenaltyMode): void {
+    if (this.options.onPenaltyRequested) this.options.onPenaltyRequested(mode)
+    else this.state.startPenalty(0, undefined, mode)
+  }
 
   get inputRate(): number {
     return this._inputRate
@@ -115,6 +121,7 @@ export class InputManager {
   expireStaleInput(now: number): void {
     if (recentTrackingSample(this.state.lastInputTime, now)) return
     if (this.state.gameOverAction) this.state.updateGameOverAction(null, 0)
+    this.state.loseGameOverCenter()
     if (this.state.stickhandlingActive && !this.state.touchSimulation) this.state.resetStickhandling()
   }
 
@@ -126,7 +133,7 @@ export class InputManager {
     if (this.state.rush) this.handleRushInput(input, now)
     else if (this.state.stickhandle) this.handleStickhandleInput(input, now)
     else if (this.state.penalty) this.handlePenaltyInput(input, now)
-    else if (this.state.screen === 'game_over') this.handleGameOverInput(input, now)
+    else if (this.state.screen === 'game_over') this.handleRunResultInput(input, now)
     else this.handleRunnerInput(input, now)
   }
 
@@ -166,7 +173,7 @@ export class InputManager {
     const minimum = run.phase === 'complete' ? TRACKING_CONFIDENCE_SOLID : TRACKING_CONFIDENCE_MIN
     if (this.state.screen !== 'rush' || input.trackingPause) run.loseSignal()
     else if (input.confidence < minimum) run.blink(this.state.lastInputTime)
-    else run.track(input.lane, input.stickhandling.touches, this.state.lastInputTime)
+    else run.track(input.lane, this.state.lastInputTime)
     if (run.phase === 'complete') {
       if (run.centered) this.handleGameOverInput(input, now)
       else this.state.updateGameOverAction(null, 0)
@@ -216,7 +223,6 @@ export class InputManager {
         currentFrequency: this.state.stickhandlingFrequency,
         streakStart: this.state.stickhandlingStreakStart,
         lastActiveTime: this.state.stickhandlingLastActiveTime,
-        silkyMittsAwarded: this.state.silkyMittsAwarded,
         now,
       },
     })
@@ -225,11 +231,16 @@ export class InputManager {
     this.state.stickhandlingFrequency = trackingResolution.stickhandlingFrequency
     this.state.stickhandlingStreakStart = trackingResolution.stickhandlingStreakStart
     this.state.stickhandlingLastActiveTime = trackingResolution.stickhandlingLastActiveTime
-    this.state.silkyMittsAwarded = trackingResolution.silkyMittsAwarded
 
     if (trackingResolution.shouldApplyControls) {
       this.state.setLane(input.lane, now, 'ball')
     }
+  }
+
+  private handleRunResultInput(input: TrackingInput, now: number): void {
+    const seen = !input.trackingPause && input.confidence >= TRACKING_CONFIDENCE_SOLID
+    if (this.state.trackGameOverCenter(seen ? input.lane : null)) this.handleGameOverInput(input, now)
+    else this.state.updateGameOverAction(null, 0)
   }
 
   private handleGameOverInput(input: TrackingInput, now: number): void {
@@ -247,8 +258,7 @@ export class InputManager {
         if (this.options.onStickhandleRequested) this.options.onStickhandleRequested()
         else this.state.startStickhandle()
       } else if (this.state.penalty) {
-        if (this.options.onPenaltyRequested) this.options.onPenaltyRequested()
-        else this.state.startPenalty()
+        this.requestPenalty(this.state.penalty.mode)
       } else if (this.options.onReplayRequested) {
         this.options.onReplayRequested(now)
       } else {
@@ -303,6 +313,7 @@ export class InputManager {
     this.state.rush?.loseSignal()
     this.state.stickhandle?.loseSignal()
     if (this.state.gameOverAction) this.state.updateGameOverAction(null, 0)
+    this.state.loseGameOverCenter()
     this.state.resetStickhandling()
     this.keyboardInput.reset()
   }

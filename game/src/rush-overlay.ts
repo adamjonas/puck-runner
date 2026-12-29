@@ -1,3 +1,4 @@
+import type { Lane } from '@shared/protocol'
 import { RUSH_WAVES, ZONES, type DefenderRush } from './defender-rush'
 import { encourage } from './encouragement'
 import { celebrate } from './game-over-overlay-parts'
@@ -7,6 +8,7 @@ import { punch, show, updateText } from './hud-overlay-parts'
 import { icon } from './icons'
 import { formatProfileLabel } from './overlay-utils'
 import type { PlayerProfile } from './profiles'
+import { showStarCard, starCardMarkup } from './star-card'
 
 const markup = `
   <section class="rush-play" aria-label="Defender Rush">
@@ -25,20 +27,18 @@ const markup = `
       <div class="rush-meter"><i></i></div>
     </div>
     <div class="rush-intro"><p></p><strong></strong></div>
-    <div class="rush-zone"><span></span><b aria-hidden="true"></b></div>
+    <div class="rush-zone"></div>
     <div class="rush-keys">
       <button class="secondary rush-left" aria-label="Move left">← Left</button>
-      <button class="action rush-handle" aria-label="Simulate reversal">Stickhandle <kbd>S</kbd></button>
       <button class="secondary rush-right" aria-label="Move right">Right →</button>
     </div>
   </section>
-  <section class="rush-final" hidden>
+  <section class="rush-final" hidden>${starCardMarkup}
     <div class="confetti" aria-hidden="true"></div>
     <article>
       <div class="eyebrow">${icon('shield')} Defender Rush</div>
       <h2></h2>
       <div class="rush-total"><strong></strong> / ${RUSH_WAVES} waves</div>
-      <p class="rush-breakdown"></p>
       <p class="rush-best"></p>
       <div class="result-actions">
         <div>
@@ -54,20 +54,23 @@ const markup = `
     </article>
   </section>`
 
+function direction(lane: Lane): string {
+  return lane === 'center' ? 'to center' : lane
+}
+
+/** Lead with the next move so the skater can react without reading the detail. */
 function call(run: DefenderRush): [string, string] {
-  if (run.phase === 'countdown') return ['Get ready', 'Dodge red zones. Stickhandle on gold.']
-  const protect = run.kind === 'protect'
-  if (run.phase === 'result') {
-    if (run.results.at(-1)) return [protect ? 'Clean deke!' : 'Clean dodge!', 'Wave cleared']
-    return ['Stolen!', protect ? 'Stay in gold and finish the reversals' : 'Get out of red before contact']
+  if (run.phase === 'countdown') return ['Get ready', 'Dodge into green • Stickhandle between gold zones']
+  const deke = run.deke
+  if (deke) {
+    if (deke.complete) return ['Clean deke!', '2 / 2 · Defender cuts ' + direction(run.threats[0].lane)]
+    if (run.phase === 'result') return ['Stolen!', 'Cross both ways between the gold zones']
+    const target = deke.next
+    const title = target ? (deke.crossings ? 'Back ' : 'Go ') + direction(target) : 'Start in gold'
+    return [title, 'Stickhandle · ' + deke.pair.join(' ↔ ') + ' · ' + deke.crossings + ' / 2']
   }
-  if (protect) {
-    if (run.lane !== run.origin) return ['Back to ' + run.origin, 'Stay in gold to build your count']
-    if (run.ready) {
-      const target = run.threats[0].lane
-      return ['Hold ' + run.origin, 'Defender cuts ' + (target === 'center' ? 'to center' : target)]
-    }
-    return ['Stickhandle in ' + run.origin, 'Reversals  ' + run.touches + ' / ' + run.required]
+  if (run.phase === 'result') {
+    return run.results.at(-1) ? ['Clean dodge!', 'Wave cleared'] : ['Stolen!', 'Get out of red before contact']
   }
   if (run.ready) return ['Hold ' + run.lane, 'You’re clear • Stay out of red']
   const safe = ZONES.filter(lane => !run.blocked(lane))
@@ -90,7 +93,6 @@ export class RushOverlay {
     this.el('.rush-replay').onclick = replay ?? null
     this.el('.rush-left').onclick = () => this.run?.move(this.run.lane === 'right' ? 'center' : 'left')
     this.el('.rush-right').onclick = () => this.run?.move(this.run.lane === 'left' ? 'center' : 'right')
-    this.el('.rush-handle').onclick = () => this.run?.handle()
   }
 
   private el(selector: string): HTMLElement {
@@ -123,15 +125,13 @@ export class RushOverlay {
       if (mark.className !== name) mark.className = name
     })
     const lost = run.tracked && (!state.trackerConnected || !state.trackingFresh())
-    const [title, hint] = lost ? ['Find the ball', 'Bring the ball into view to resume']
-      : run.needsCounter ? ['Touch count missing', 'Update PuckTracker or disconnect and restart with the keyboard']
-      : call(run)
+    const [title, hint] = lost ? ['Find the ball', 'Bring the ball into view to resume'] : call(run)
     const panel = this.el('.rush-call')
-    const tone = lost || run.needsCounter ? 'gold' : run.phase === 'result' ? (run.results.at(-1) ? 'green' : 'red')
-      : run.phase === 'countdown' ? 'cyan' : run.ready ? 'green' : run.kind === 'protect' ? 'gold' : 'cyan'
+    const tone = lost ? 'gold' : run.phase === 'result' ? (run.results.at(-1) ? 'green' : 'red')
+      : run.phase === 'attack' && run.ready ? 'green' : run.deke ? 'gold' : 'cyan'
     if (panel.dataset.tone !== tone) panel.dataset.tone = tone
     if (updateText(this.el('.rush-call strong'), title)) punch(this.el('.rush-call strong'), 1.08)
-    if (updateText(this.el('.rush-call span'), hint) && run.touches) punch(this.el('.rush-call span'), 1.14)
+    updateText(this.el('.rush-call span'), hint)
     show(this.el('.rush-meter'), run.phase === 'attack')
     this.el('.rush-meter i').style.transform = 'scaleX(' + (1 - run.phaseMs / run.duration) + ')'
     show(this.el('.rush-intro'), !lost && run.phase === 'countdown')
@@ -139,14 +139,8 @@ export class RushOverlay {
       punch(this.el('.rush-intro strong'), 1.26)
     }
     show(this.el('.rush-zone'), run.tracked && !lost)
-    updateText(this.el('.rush-zone span'), 'Your zone · ' + run.lane)
-    const ticks = this.el('.rush-zone b')
-    show(ticks, run.phase === 'attack' && run.kind === 'protect')
-    if (!ticks.hidden && updateText(ticks, '●'.repeat(run.touches) + '○'.repeat(run.required - run.touches))) punch(ticks, 1.12)
+    updateText(this.el('.rush-zone'), 'Your zone · ' + run.lane)
     show(this.el('.rush-keys'), !run.tracked)
-    const handle = this.el('.rush-handle') as HTMLButtonElement
-    show(handle, !run.secondHalf)
-    handle.disabled = run.phase !== 'attack' || run.kind !== 'protect' || run.lane !== run.origin || run.ready
   }
 
   private finish(run: DefenderRush, state: GameState, profile: PlayerProfile | null): void {
@@ -154,9 +148,9 @@ export class RushOverlay {
     if (final.hidden) {
       const perfect = run.score === RUSH_WAVES
       const record = profile && run.newBest
+      showStarCard(final, profile, perfect || !!record)
       updateText(this.el('.rush-final h2'), perfect ? 'Perfect!' : record ? 'New best!' : 'Rush over')
       updateText(this.el('.rush-total strong'), String(run.score))
-      updateText(this.el('.rush-breakdown'), 'Dodges ' + (run.score - run.protects) + '   ·   Stickhandling wins ' + run.protects)
       updateText(this.el('.rush-best'), profile ? formatProfileLabel(profile) + ' · Best ' + Math.max(run.score, run.previousBest)
         : 'Guest · Choose a skater to save your best')
       final.hidden = false

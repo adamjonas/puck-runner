@@ -102,7 +102,7 @@ export class TrackingDrillView {
     if (!state.trackerConnected) {
       status = state.relayConnected ? 'No iPhone' : 'Game offline'
       hint = state.relayConnected ? 'Open PuckTracker and connect to this Mac in Settings.' : 'Reconnecting to the game server…'
-      help = 'Connect both devices to the same Wi-Fi. In PuckTracker, enter the Mac’s Wi-Fi address and tap Reconnect.'
+      help = 'Plug the iPhone into this Mac, or put both on the same Wi-Fi. In PuckTracker, enter the Mac’s name ending in .local and tap Reconnect Now.'
     } else if (!result.fresh) {
       status = 'Waiting for camera'
       hint = 'Keep PuckTracker open on the iPhone and check camera access.'

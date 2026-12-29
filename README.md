@@ -42,6 +42,14 @@ The Vite dev server listens on `0.0.0.0:5173`, so other devices on your network 
 - tracker: `ws://<host>:5173/ws/tracker`
 - game: `ws://<host>:5173/ws/game`
 
+To play rather than develop, serve a finished copy of the game on the same port, with the same relay:
+
+```bash
+npm run play
+```
+
+Editing files while it runs changes nothing on the TV. Run it again to serve a newer version, then reload the page on the TV. The iPhone can take several minutes to find a restarted server by itself; tapping **Reconnect Now** in PuckTracker's settings brings it back at once.
+
 Other useful commands:
 
 ```bash
@@ -58,13 +66,25 @@ Choose a skater or play as a guest. Every saved player has a card on the menu. C
 
 Select **Penalty Shot** or press **P**. Score at least three goals in five attempts to win. The goalie guards the corner you just scored in and recovers faster on later shots.
 
-![A successful fake draws the goalie left and opens up the right side of the net](./game/art/penalty-preview.webp)
+| Center ice | Just before the shot |
+| --- | --- |
+| ![The puck on the center stripe with the goalie in the distance](./game/art/penalty-center.webp) | ![A late cut opens the right side of the net with 0.1 seconds left](./game/art/penalty-preview.webp) |
 
-1. **Draw the goalie out** by centering the ball and then moving to one side. You can also press **←** or **→** or tap **Left** or **Right**. The clock starts on your first move.
-2. **Cut across** when the goalie leans toward you. If the goalie catches up, try another fake.
-3. **Shoot while the target is green.** With the ball there is nothing more to do: the puck fires by itself as soon as your cut beats the goalie. With keys or buttons, press **Space** or tap **Shoot**. If time expires, the puck fires automatically.
+1. **Start at center ice.** Center the ball, then move to one side. The clock starts as you skate toward the net.
+2. **Watch the goalie.** Hold your side until the goalie leans and the gold **Cut** cue appears. Move across to the opposite side.
+3. **Hold the open side.** The target turns green when you have a clear shot. The puck fires automatically at **0.0s**.
+
+To practice without the ball, use **←** and **→** or tap **Left** and **Right**. You can also press **Space** or tap **Shoot** to fire early in practice. **Reduced effects** keeps the camera still.
 
 Center the ball again before the next attempt. If the tracker loses sight of the ball during the approach, the clock freezes until tracking recovers. On the results screen, press Space to play again or Esc to return to the menu. With the tracker, center the ball, then hold right to replay or left for the menu. Each skater's best penalty score is saved separately from their runner high score.
+
+### Colby vs Cora
+
+Select **Colby vs Cora** or press **V**. Colby shoots first against Cora. Pass the puck to Cora for the next shot against Colby, then keep alternating. The game controls the goalie and uses the other skater’s helmet and team colors. You only need one tracker.
+
+Hold the puck or ball in the center zone for half a second until the green bar fills. Move left or right to skate in, wait for the goalie to lean, then cut across. The shot fires at zero. You can also take turns using the Penalty Shot keyboard or touch controls.
+
+Each player gets **five shots**. Both face the same difficulty in each round. A tie goes to sudden death. Both players shoot once per extra round until one scores and the other misses. The winner gets a gold hockey card. Press **Space** for a rematch or **Esc** for the menu. The selected skater and solo bests stay unchanged.
 
 ### Stickhandle
 
@@ -76,16 +96,17 @@ If the ball disappears, the clock freezes. After a second the game pauses until 
 
 ### Defender Rush
 
-Connect PuckTracker before starting **Defender Rush** or pressing **R**. Each of the 12 waves is worth one point. If the defender steals the puck, you still play the next wave. The bar under the instruction shows how long you have to react.
+Connect PuckTracker before starting **Defender Rush** or pressing **R**. Each of the 15 waves is worth one point. If the defender steals the puck, you still play the next wave. The bar under the instruction shows how long you have to react.
 
-You start with 2.8 seconds to react. Each wave gives you about 0.19 seconds less, and the breaks shrink by 0.03 seconds each time. In the final wave, two defenders close in 0.68 seconds.
+You have 2.3 seconds to react on wave 1. Each wave gives you 0.1 seconds less, down to 0.9 seconds on wave 15. The breaks between waves shorten by 0.03 seconds each time.
 
 ![Two defenders close the outside lanes, leaving the green center zone open](./game/art/rush-preview.webp)
 
-- **Waves 1–6** mix dodges and stickhandling. Move out of red into any green zone. On gold, make small back-and-forth movements to [fill the dots](./game/art/rush-protect.webp). You need two reversals on wave 3 and three on wave 6. The last reversal [draws the defender away](./game/art/rush-fake.webp). Hold your zone until the wave ends to score. Leaving early resets your count.
-- **Waves 7–12** are all dodges. Two defenders close off your starting zone and one other zone. Move the ball into the single green zone named on screen and stay there until they pass. No reversals are required.
+- **Waves 1 and 3** send one defender at your starting zone. Dodge into either green zone.
+- **Waves 2, 4 and 6** ask for one trip out and back between the two gold zones. Follow the bullseye to the other zone, then return to score **2 / 2** and send the defender into the unused zone. Wave 2 uses left and right. Crossing center on the way is fine. The next two stickhandling waves each pair center with a different side.
+- **Wave 5 and waves 7–15** are double teams. Move the ball into the single green zone named on screen.
 
-The phone sends the same in-lane reversal count used by Runner. Each qualifying change of direction after the first turn counts once. The clock freezes if tracking drops. If your phone build lacks reversal counts, update PuckTracker or disconnect it and start a keyboard practice round. Use **←** and **→** to move one zone and tap **S** once per simulated reversal. The on-screen buttons work too.
+Stay in green until the defenders pass on dodges and double teams. On gold waves, completing the round trip locks in the deke. If you start outside the pair, reach either gold zone first. The game uses the phone’s zone readings and freezes the clock if tracking drops. To practice without the ball, disconnect the phone and use **←** and **→** or the on-screen buttons to move one zone at a time.
 
 Each skater’s page shows their best number of waves cleared. Press **Space** to replay or **Esc** to leave. With a ball, center it first and hold right to replay or left for the menu.
 
@@ -97,14 +118,17 @@ Select **Start Run** or press **Space**. New skaters start with a tutorial.
 | --- | --- | --- |
 | Switch lanes | Move left or right | ← or → |
 | Earn touch points | Reverse direction inside the same lane | S toggles simulated touches without a tracker |
-| Replay after a run | Hold right | Space |
-| Return to the menu after a run | Hold left | Esc |
+| Replay after a run | Rest at center, then hold right | Space |
+| Return to the menu after a run | Rest at center, then hold left | Esc |
+| End a run early and return to the menu | | Esc |
 
 In a live run the first reversal in a lane establishes a starting point. Each following reversal within a second and at least 2.5% of the playing width away earns **one point**, regardless of the coin multiplier. The HUD counts your streak until a second passes without a paid touch. Switching lanes resets the reference. This requires a PuckTracker build that sends the touch counter. Older builds still support movement and the separate Stickhandle mode.
 
-The gold segments show progress toward the next score multiplier. Red and white markings show the danger zone around obstacles. About one obstacle in three is a defender from Defender Rush, who holds one lane: switch lanes to get past. Press Esc to leave the tutorial, the tracking check, or a tracking pause.
+A run scores coins, touch points and one point for each second survived. The result screen calls it a new personal best when it beats the skater’s own best, and a new high score when it beats every saved player’s. A guest’s score is not saved and does not go on the board. The ball has to rest at center on the result screen before a hold counts, so the side a run ended on never chooses. While the phone cannot see the ball, nothing can hit the skater; after a second without it the run pauses.
 
-The game starts silent. The sound button turns on the sound effects and the [music](./game/music/README.md) together, and the choice is remembered until the button is pressed again. The button is on every screen: in the top bar of the menu, at the top right of a skater's page, and in the bottom-left corner everywhere else. Open **Controls and settings** for reduced effects, a reminder of the controls, and **Saved stats**, which clears Cora’s, Colby’s or Caleb’s high score, runs played, best combo and bests for Penalty Shot, Stickhandle and Defender Rush after asking. The game serves its fonts and [artwork](./game/art/) locally.
+The gold segments show progress toward the next score multiplier. Red and white markings show the danger zone around obstacles. About one obstacle in three is a defender from Defender Rush, who holds one lane: switch lanes to get past. Press Esc to leave a run, its countdown, the tutorial, the tracking check, or a tracking pause. A run ended this way is not saved: it does not count as a game played and cannot set a high score.
+
+The game starts silent. The sound button turns on the sound effects and the [music](./game/music/README.md) together, and the choice is remembered until the button is pressed again. Find it in the menu’s top bar, at the top right of a skater’s page or a portrait Colby vs Cora screen, and at the bottom left elsewhere. Open **Controls and settings** for reduced effects, a reminder of the controls, and **Saved stats**, which clears Cora’s, Colby’s or Caleb’s high score, runs played and bests for Penalty Shot, Stickhandle and Defender Rush after asking. The game serves its fonts and [artwork](./game/art/) locally.
 
 Photos of faces in the [faces folder](./game/faces/README.md) appear on the defenders, in Defender Rush and in the run, and on the goalie in Penalty Shot, picked at random: a new goalie for each series and new defenders each time they come out. A picture named `goalie` in that folder gives the goalie that one head for good.
 
@@ -159,7 +183,17 @@ Before running on a device:
 3. In `Signing & Capabilities`, enable automatic signing and choose a development team.
 4. If Xcode asks, use a unique bundle identifier for your local build.
 
-In PuckTracker settings, enter the Mac’s Wi-Fi address under **Server IP Address** and tap **Reconnect Now**. The phone and Mac must be able to reach each other on that network.
+Plug the iPhone into the Mac for the steadiest tracking. Wi-Fi is the fallback, so keep both devices on the same network too.
+
+In PuckTracker settings, enter the Mac’s name under **Server IP Address** and tap **Reconnect Now**. The name ends in `.local`, and this prints it:
+
+```bash
+echo "$(scutil --get LocalHostName).local"
+```
+
+The keyboard there has only numbers, so send the name to the phone in a message and paste it. Use the name and not a number: the Mac’s address on the cable changes each time you plug in.
+
+Play can start right away on either link. If the phone is on Wi-Fi when the cable becomes ready, the server makes it reconnect over the cable, which can pause a game for a few seconds. macOS takes about 20 seconds to ready a cable, and the wait starts again if the plug slips. The terminal running the game says which link the phone is on.
 
 The XcodeGen configuration optimizes Swift in device test builds so the detector can keep up with the camera. The app requests 720p at 60 frames per second where supported and falls back to 30. Check the actual rate on the Mac. Camera exposure, hardware and the network can affect it.
 
@@ -209,7 +243,7 @@ sh ios/PuckTracker/Tests/run.sh
 npm --prefix game run test:penalty-tracker
 ```
 
-The second command requires the game dependencies. It generates 108 movement patterns in memory and passes the Swift detector and classifier output to the game. The cases cover all four player edges, both directions, bright balls and dark pucks, three cut speeds and 30, 60 and 120 Hz input. Across the five difficulty levels, the goalie should concede 180 well-timed cuts, each released by the cut itself, and stop 360 attempts that hold one side or cut too early, each released by the clock. It uses no camera or recordings.
+The second command requires the game dependencies. It generates 108 movement patterns in memory and passes the Swift detector and classifier output to the game. The cases cover all four player edges, both directions, bright balls and dark pucks, three cut speeds and 30, 60 and 120 Hz input. Each attempt should release exactly once at zero. Solo Penalty Shot should produce 180 goals and 360 saves. The same paths also exercise 108 Colby vs Cora matches, each tied after five rounds and settled in the first extra round. The check verifies the handoff, shooter, per-player results and winner. It uses no camera or recordings.
 
 These synthetic fixtures cover small/dim balls, blur, image edges, separate distractors, ambiguous acquisition, selected colors, large pucks, blank frames, rapid reversals, and reacquisition. They also cover a ball that smears, washes out or passes through shadow while it is followed, a ball split by a stick, a tap on the ball's edge, one- and two-frame blinks, and camera jitter around a turn. They exercise padded pixel rows, portrait 720p frames, and the camera's YCbCr layout in both ranges and both colour matrices against the same BGRA picture. They do **not** establish real-camera accuracy. Device acceptance still needs a session with the actual ball, floor, lighting, camera distance, and fast stickhandling: check crosshair alignment, identity retention, occlusion recovery, and the lost-ball pause.
 

@@ -41,12 +41,25 @@ describe('GameState', () => {
     state.start(1000)
     state.beginPlaying(4000)
     state.score = 100
+    state.personalBest = 0 // a saved skater's first run
 
     state.loseLife()
     state.loseLife()
     state.loseLife()
     expect(state.screen).toBe('game_over')
     expect(state.highScore).toBe(100)
+  })
+
+  it('keeps a guest off the board', () => {
+    const state = new GameState()
+    state.start(1000)
+    state.beginPlaying(4000)
+    state.score = 100
+    state.loseLife()
+    state.loseLife()
+    state.loseLife()
+    expect(state.screen).toBe('game_over')
+    expect([state.highScore, state.isNewHighScore, state.isTopScore]).toEqual([0, false, false])
   })
 
   it('confirms replay from game over after holding right long enough', () => {

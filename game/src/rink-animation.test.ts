@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import { describe, expect, it, vi } from 'vitest'
 import { HockeyGoal } from './hockey-goal'
 import { ShotTrail } from './shot-trail'
-import { bladePosition, flightPoint, meshImpact, saveKick } from './penalty-motion'
+import { bladePosition, flightPoint, meshImpact, puckPosition, saveKick } from './penalty-motion'
 import { NET, PenaltySeries } from './penalty-series'
 import { CrowdLights } from './crowd-lights'
 import { CutWake } from './cut-wake'
@@ -32,6 +32,8 @@ describe('penalty contact', () => {
     const goal = new HockeyGoal(root)
     const s = new PenaltySeries()
     s.cut(side || 1)
+    // Only a close-range shot has enough angle to catch the side mesh.
+    s.update(s.clockMs - 5)
     s.puckX = side ? -side * NET.carryX : NET.carryX
     s.shoot()
     const shot = s.shot!
@@ -89,10 +91,46 @@ describe('penalty contact', () => {
     s.phase = 'result'
     s.phaseMs = 25
     trail.update(s, false)
-    expect(center(0).z).toBeCloseTo(goal ? -shot.originZ * 25 / s.flightMs : NET.contactZ)
+    const impact = meshImpact(shot)
+    expect(center(0).z).toBeCloseTo(goal ? Math.max(impact.z, -shot.originZ * 25 / s.flightMs) : NET.contactZ)
     s.phaseMs = 300
     trail.update(s, false)
     expect(trail.mesh.visible).toBe(false)
+  })
+
+  it('draws the blade back just before zero, meets the puck at release and finishes the swing', () => {
+    const s = new PenaltySeries()
+    s.cut(-1, 'ball')
+    s.update(s.clockMs - 400)
+    s.cut(1, 'ball')
+    s.update(100)
+    expect(bladePosition(s).z).toBe(s.puckZ)
+    s.update(200)
+    expect(bladePosition(s).z).toBeGreaterThan(s.puckZ + .4)
+    expect(bladePosition(s).x).toBe(s.puckX)
+    expect(s.shot).toBeNull()
+    s.update(100)
+    expect(bladePosition(s).z).toBe(s.shot!.originZ)
+    expect(bladePosition(s).x).toBe(s.shot!.originX)
+    s.update(40)
+    expect(bladePosition(s).z).toBeLessThan(s.shot!.originZ - .5)
+    expect(bladePosition(s).y).toBeGreaterThan(0)
+    // Leave room for the taped blade and its tilt below the airborne puck.
+    for (let ms = 50; ms <= s.shot!.contactMs; ms += 10) {
+      s.update(10)
+      expect(puckPosition(s).y - bladePosition(s).y).toBeGreaterThan(.45)
+    }
+  })
+
+  it('keeps the blade continuous when a manual shot interrupts the windup', () => {
+    const s = new PenaltySeries()
+    s.cut(1)
+    s.update(s.clockMs - 100)
+    const loaded = bladePosition(s)
+    s.shoot()
+    expect(bladePosition(s)).toEqual(loaded)
+    s.update(180)
+    expect(bladePosition(s).z).toBeCloseTo(s.puckZ - 2.18)
   })
 
   it.each([-1, 1] as const)('follows a shot to side %d and returns the stick to center', side => {

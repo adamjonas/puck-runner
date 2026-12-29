@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { describe, expect, it, vi } from 'vitest'
 import { DefenderRush } from './defender-rush'
 import { faceTextures, goalieHead } from './face-library'
+import { loadDuelHelmets } from './penalty-goalie'
 import { PenaltyRink } from './penalty-rink'
 import { PenaltySeries } from './penalty-series'
 import { RushRink } from './rush-rink'
@@ -31,6 +32,42 @@ function plates(scene: THREE.Scene): Plate[] {
 }
 
 describe('a goalie with a head of their own', () => {
+  it('swaps in the actual opponent for each duel shot and restores the usual goalie in solo play', () => {
+    const load = vi.spyOn(THREE.TextureLoader.prototype, 'load').mockImplementation(url => {
+      const texture = new THREE.Texture<HTMLImageElement>()
+      texture.name = url
+      return texture
+    })
+    try {
+      // The renderer starts both requests on the menu, before either goalie enters.
+      const helmets = loadDuelHelmets()
+      expect(load).toHaveBeenCalledTimes(2)
+      const scene = new THREE.Scene()
+      const rink = new PenaltyRink(scene)
+      const s = new PenaltySeries(0, undefined, 'duel')
+      const show = () => {
+        rink.update(s, camera, false)
+        return plates(scene).map(plate => plate.material.map?.name)
+      }
+      for (let i = 0; i < 10; i++) {
+        const keeper = i % 2 ? helmets.Colby : helmets.Cora
+        const opponent = i % 2 ? '/players/colby.webp' : '/players/cora.png'
+        expect(show()).toEqual([opponent])
+        expect(plates(scene)[0].material.map).toBe(keeper)
+        s.cut(-1)
+        s.shoot()
+        s.update(400)
+        expect(show()).toEqual([opponent])
+        s.update(1900)
+      }
+      expect(load).toHaveBeenCalledTimes(2)
+      rink.update(new PenaltySeries(), camera, false)
+      expect(plates(scene).map(plate => plate.material.map)).toEqual([goalieHead])
+    } finally {
+      load.mockRestore()
+    }
+  })
+
   it('wears that head in every series, never a face from the pile', () => {
     const scene = new THREE.Scene()
     const rink = new PenaltyRink(scene)

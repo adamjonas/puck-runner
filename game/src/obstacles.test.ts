@@ -277,6 +277,24 @@ describe('checkCollisions', () => {
     expect(result).toBe('hit')
   })
 
+  it('lets an obstacle go by without a hit while the ball is not seen, and hits again once it is', () => {
+    const state = makePlayingState()
+    state.lane = 'center'
+    state.avatarX = GameState.LANE_X.center
+    state.ballUnseen = true
+    const first = placeObstacle(state, { lane: 'center', y: 0.75, type: 'boards' })
+    expect(checkCollisions(state)).toBeNull()
+    first.y = 0.85
+    checkCollisions(state)
+    expect(first.passed).toBe(true)
+    expect(state.lives).toBe(3)
+
+    state.ballUnseen = false
+    placeObstacle(state, { lane: 'center', y: 0.75, type: 'boards' })
+    expect(checkCollisions(state)).toBe('hit')
+    expect(state.lives).toBe(2)
+  })
+
   it('skips collision during lane transition (isLaneTransitioning)', () => {
     const state = makePlayingState()
     state.lane = 'center'

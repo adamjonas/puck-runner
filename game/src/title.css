@@ -17,22 +17,44 @@
   font-size: clamp(1.7768vh, 1vw, 1.94vh);
 }
 .cover-art img { width: 100%; height: auto; mask-image: linear-gradient(to right, transparent, black 11%); }
-.cover-penalty, .cover-handles, .cover-rush {
+.cover-penalty, .cover-handles, .cover-rush, .cover-duel {
   position: absolute; inset: 0;
   clip-path: polygon(118% 0, 118% 0, 100% 100%, 100% 100%);
   transition: clip-path .34s cubic-bezier(.35,0,.38,1);
 }
+.title-screen:has(.start-duel:focus-visible):not(:has(.game-modes button:hover)) .cover-duel,
 .title-screen:has(.start-rush:focus-visible):not(:has(.game-modes button:hover)) .cover-rush,
 .title-screen:has(.start-penalty:focus-visible):not(:has(.game-modes button:hover)) .cover-penalty,
 .title-screen:has(.start-stickhandle:focus-visible):not(:has(.game-modes button:hover)) .cover-handles {
   clip-path: polygon(0 0, 118% 0, 100% 100%, -18% 100%);
 }
 @media (hover: hover) {
+  .title-screen:has(.start-duel:hover) .cover-duel,
   .title-screen:has(.start-rush:hover) .cover-rush,
   .title-screen:has(.start-penalty:hover) .cover-penalty,
   .title-screen:has(.start-stickhandle:hover) .cover-handles {
     clip-path: polygon(0 0, 118% 0, 100% 100%, -18% 100%);
   }
+}
+.cover-duel {
+  --faceoff: 73%;
+  background: linear-gradient(0deg, #02112be6, transparent 47%),
+    linear-gradient(105deg, #001227 20%, #008ce185 67.5%, #d1faff 67.6%, #d1faff 68%, #009d5a8c 68.1%),
+    url('/art/stands.webp') center / cover no-repeat, var(--ink);
+}
+.cover-duel img {
+  position: absolute; top: 13%; left: calc(var(--faceoff) - 13%); height: min(119vh, 74vw);
+  translate: -54% 0; filter: drop-shadow(0 .35em .75em #010c1fbc);
+  mask-image: linear-gradient(black 57%, transparent 78%);
+}
+.cover-duel img + img {
+  left: calc(var(--faceoff) + 13%); height: min(174vh, 106vw);
+  translate: -61% 0; mask-image: linear-gradient(black 40%, transparent 54%);
+}
+.cover-duel b {
+  position: absolute; left: var(--faceoff); top: 46%; translate: -50% -50%;
+  font: italic 800 min(14vh, 9vw)/1 var(--display); color: var(--gold);
+  text-shadow: 0 .04em #ba5110, 0 .075em #021025, 0 .1em .24em #000b;
 }
 .cover::after {
   content: ''; position: absolute; inset: 0;
@@ -186,7 +208,18 @@
   .game-modes kbd { display: none; }
   .game-modes .action { font-size: 1.28em; }
 }
-.menu-actions { display: grid; margin: 1em .25em 0; animation-delay: .25s; }
+.menu-actions { display: grid; animation-delay: .25s; white-space: nowrap; }
+.menu-actions .check-tracking { font-size: 1.1em; padding: 0 .2em; gap: .35em; }
+.game-modes .start-duel { font-size: 1.2em; min-height: 2.65em; gap: .37em; text-shadow: 0 2px 2px #021127; }
+.start-duel::before {
+  background: linear-gradient(110deg, #054377, #007ca2 39%, #031937 39.5% 52%, #097342 52.5%, #02442e);
+  border-color: #8eefff; box-shadow: inset 0 2px #e5ffff47, 0 .13em #043052, 0 .27em .65em #020b1b7d;
+}
+.start-duel b { font-size: .8em; color: var(--gold); }
+.game-modes .start-duel kbd { background: #063b29; box-shadow: 0 2px #062716; }
+@media (max-width: 1080px), (max-height: 670px) {
+  .start-duel::before { background: linear-gradient(110deg, #054377, #007ca2 45%, #031937 45.5% 58%, #097342 58.5%, #02442e); }
+}
 .menu-foot {
   display: flex; align-items: center; gap: 1.55em; padding: 0 0 4.3vh var(--gutter);
   font-size: .78em; color: var(--frost); animation-delay: .3s; text-shadow: 0 1px 4px var(--ink);
@@ -244,6 +277,13 @@
     font-size: clamp(14px, var(--menu-size)/24, 22px); justify-content: flex-end;
   }
   .cover { height: 60%; }
+  .cover-duel {
+    --faceoff: 50%;
+    background-image: linear-gradient(105deg, #0073bd70 45%, #0397648c 45.5%), url('/art/stands.webp');
+  }
+  .cover-duel img { top: 5%; left: 31%; height: min(64vh, 103vw); }
+  .cover-duel img + img { left: 68%; height: min(93vh, 148vw); }
+  .cover-duel b { top: 23%; }
   .cover-art {
     width: max(122vw, 96vh); font-size: max(1.22vw, .96vh); top: 0; right: 0; transform: none;
   }
@@ -267,6 +307,11 @@
   .page-link span { font-size: 1.5em; }
   .secondary { font-size: 1.08em; }
 }
+@media (min-height: 566px) and (max-height: 645px) and (orientation: landscape) {
+  .menu-main { padding-block: .35em .75em; }
+  .menu-main h1 { width: min(112%, 56vh); }
+  .menu-foot { padding-block: .65em 1.2em; }
+}
 @media (max-height: 565px) and (min-aspect-ratio: 1/1) {
   .title-screen { --menu-size: clamp(274px, min(39vw, 78vh), 375px); --gutter: 5vw; font-size: 13px; }
   .menu-bar { padding-top: 2.5vh; }
@@ -277,23 +322,28 @@
   .portrait { width: 2em; height: 2em; }
   .game-modes { margin-top: .76em; gap: .75em; }
   .game-modes .action { font-size: 1.15em; }
-  .menu-actions { margin-top: .77em; }
   .menu-foot { display: none; }
   .secondary { font-size: 1.04em; }
 }
 @media (max-width: 370px) {
   .game-modes .action { font-size: 1.1em; }
-  .menu-actions .secondary { font-size: .95em; }
+  .menu-actions .check-tracking { font-size: .92em; }
   .skater-name small { display: none; }
   .menu-foot .connection:not(.connected) { display: none; }
 }
 @media (max-width: 420px) {
+  .cover-duel { --faceoff: 46%; }
+  .cover-duel img { left: 29%; height: 82vw; }
+  .cover-duel img + img { left: 62%; height: 118vw; }
   .menu-foot .simulate-touches { display: none; }
   .game-modes .start-stickhandle, .game-modes .start-rush { font-size: 1.08em; }
 }
-@media (max-height: 370px) and (orientation: landscape) {
+@media (max-height: 415px) and (orientation: landscape) {
   .menu-main h1 { width: min(80%, 40vh); }
   .menu-main { padding-top: 0; }
   .game-modes .action { min-height: 2.4em; }
   .menu-actions .secondary { min-height: 2.4em; }
+}
+@media (max-height: 350px) and (orientation: landscape) {
+  .title-screen { font-size: 12px; }
 }

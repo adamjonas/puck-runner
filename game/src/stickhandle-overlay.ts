@@ -6,6 +6,7 @@ import { icon } from './icons'
 import { encourage } from './encouragement'
 import { formatProfileLabel } from './overlay-utils'
 import type { PlayerProfile } from './profiles'
+import { showStarCard, starCardMarkup } from './star-card'
 import { STICKHANDLE_MS, type StickhandleRun } from './stickhandle-run'
 
 const markup = `
@@ -26,7 +27,7 @@ const markup = `
       ${icon('arrow')}<span></span>${icon('arrow')}
     </div>
   </section>
-  <div class="sh-final" hidden>
+  <div class="sh-final" hidden>${starCardMarkup}
     <div class="confetti" aria-hidden="true"></div>
     <section>
       <div class="eyebrow">${icon('handles')} Stickhandle · 60 seconds</div>
@@ -116,6 +117,7 @@ export class StickhandleOverlay {
     if (final.hidden) {
       const record = !!profile && run.newBest
       final.classList.toggle('record', record)
+      showStarCard(final, profile, record)
       updateText(this.el('.sh-final h2'), record ? 'New best!' : 'Time’s up!')
       updateText(this.el('.sh-total strong'), String(run.count))
       updateText(this.el('.sh-total span'), run.count === 1 ? 'crossing' : 'crossings')

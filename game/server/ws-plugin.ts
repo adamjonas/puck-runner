@@ -1,8 +1,12 @@
 import { mkdirSync, createWriteStream, type WriteStream } from 'node:fs'
+import type { IncomingMessage } from 'node:http'
+import { networkInterfaces } from 'node:os'
 import path from 'node:path'
-import type { Plugin, ViteDevServer } from 'vite'
+import type { Duplex } from 'node:stream'
+import type { Plugin, PreviewServer, ViteDevServer } from 'vite'
 import { WebSocketServer, WebSocket, type RawData } from 'ws'
 import { MESSAGE_TYPES, WS_ENDPOINTS, type TrackerStatusMessage } from '../../shared/protocol'
+import { CABLE_CHECK_MS, cableAddress, CablePreference, linkName } from './cable-link'
 
 const { trackerPath, gamePath } = WS_ENDPOINTS
 const connected = JSON.stringify({ type: MESSAGE_TYPES.trackerConnected } satisfies TrackerStatusMessage)
@@ -20,6 +24,8 @@ function broadcast(peers: Set<WebSocket>, frame: string | RawData, binary = fals
 export function createRelay(log?: WriteStream) {
   const trackers = new Set<WebSocket>()
   const games = new Set<WebSocket>()
+  const localAddresses = new WeakMap<WebSocket, string>()
+  const preference = new CablePreference()
   let active: WebSocket | undefined
   let hasPublished = false
 
@@ -34,8 +40,9 @@ export function createRelay(log?: WriteStream) {
     hasPublished = false
   }
 
-  return (ws: WebSocket, role: 'tracker' | 'game'): void => {
+  function connect(ws: WebSocket, role: 'tracker' | 'game', localAddress = ''): void {
     const tracker = role === 'tracker'
+    localAddresses.set(ws, localAddress)
     const clients = tracker ? trackers : games
     clients.add(ws)
     if (tracker) useTracker(ws)
@@ -58,38 +65,73 @@ export function createRelay(log?: WriteStream) {
       if (ws === active) useTracker([...trackers].at(-1))
     })
   }
+
+  /** Drops a phone that is on Wi-Fi while the cable is ready. It reconnects within about a second, over the cable. */
+  function preferCable(cable: string | null): void {
+    const phone = active ? localAddresses.get(active) ?? '' : null
+    if (!preference.shouldMove(cable, phone)) return
+    console.log('[ws-relay] Cable ready. Moving the iPhone over from Wi-Fi.')
+    active?.terminate()
+  }
+
+  return Object.assign(connect, { preferCable })
 }
 
-export function wsRelayPlugin(): Plugin {
-  const shouldRecordTracking = process.env.RECORD_TRACKING === '1'
+interface RelayHost {
+  on(event: 'upgrade', listener: (request: IncomingMessage, socket: Duplex, head: Buffer) => void): unknown
+  once(event: 'close', listener: () => void): unknown
+}
 
+/**
+ * Serves the tracker and game sockets from `httpServer`. `refuseOthers` closes
+ * any other socket request at once: right for the built game, which has no
+ * hot reload socket to leave them to.
+ */
+export function attachRelay(httpServer: RelayHost, { refuseOthers = false } = {}): void {
+  let trackingLog: WriteStream | undefined
+  if (process.env.RECORD_TRACKING === '1') {
+    const recordingsDir = path.resolve(process.cwd(), 'recordings')
+    mkdirSync(recordingsDir, { recursive: true })
+    const sessionTimestamp = new Date().toISOString().replaceAll(':', '-')
+    const recordingPath = path.join(recordingsDir, `session-${sessionTimestamp}.ndjson`)
+    trackingLog = createWriteStream(recordingPath, { flags: 'a' })
+    console.log(`[ws-relay] Recording tracker messages to ${recordingPath}`)
+  }
+
+  const relay = createRelay(trackingLog)
+  const wss = new WebSocketServer({ noServer: true })
+  httpServer.on('upgrade', (request, socket, head) => {
+    const path = request.url?.split('?', 1)[0]
+    if (path !== trackerPath && path !== gamePath) {
+      // In development this is Vite's hot reload socket. Leave it alone.
+      if (refuseOthers) socket.destroy()
+      return
+    }
+    wss.handleUpgrade(request, socket, head, ws => {
+      const { localAddress } = request.socket
+      if (path === trackerPath) console.log(`[ws-relay] iPhone connected over ${linkName(localAddress)}`)
+      relay(ws, path === trackerPath ? 'tracker' : 'game', localAddress)
+    })
+  })
+  const cableCheck = setInterval(() => relay.preferCable(cableAddress(networkInterfaces())), CABLE_CHECK_MS)
+  cableCheck.unref()
+  httpServer.once('close', () => {
+    clearInterval(cableCheck)
+    trackingLog?.end()
+    for (const client of wss.clients) client.terminate()
+    wss.close()
+  })
+}
+
+/** `npm run dev` serves the source with hot reload. `npm run play` serves the last build, which no edit can disturb. */
+export function wsRelayPlugin(): Plugin {
   return {
     name: 'ws-relay',
-
     configureServer(server: ViteDevServer) {
-      let trackingLog: WriteStream | undefined
-      if (shouldRecordTracking) {
-        const recordingsDir = path.resolve(process.cwd(), 'recordings')
-        mkdirSync(recordingsDir, { recursive: true })
-        const sessionTimestamp = new Date().toISOString().replaceAll(':', '-')
-        const recordingPath = path.join(recordingsDir, `session-${sessionTimestamp}.ndjson`)
-        trackingLog = createWriteStream(recordingPath, { flags: 'a' })
-        server.httpServer?.once('close', () => trackingLog?.end())
-        console.log(`[ws-relay] Recording tracker messages to ${recordingPath}`)
-      }
-
-      const relay = createRelay(trackingLog)
-      const wss = new WebSocketServer({ noServer: true })
-      server.httpServer?.on('upgrade', (request, socket, head) => {
-        const path = request.url?.split('?', 1)[0]
-        // Leave Vite's hot reload socket alone.
-        if (path !== trackerPath && path !== gamePath) return
-        wss.handleUpgrade(request, socket, head, ws => relay(ws, path === trackerPath ? 'tracker' : 'game'))
-      })
-      server.httpServer?.once('close', () => {
-        for (const client of wss.clients) client.terminate()
-        wss.close()
-      })
+      if (server.httpServer) attachRelay(server.httpServer)
+    },
+    configurePreviewServer(server: PreviewServer) {
+      attachRelay(server.httpServer, { refuseOthers: true })
     },
   }
 }

@@ -11,7 +11,6 @@ export interface ControllableTrackingResolution {
   stickhandlingFrequency: number
   stickhandlingStreakStart: number
   stickhandlingLastActiveTime: number
-  silkyMittsAwarded: boolean
 }
 
 interface StickhandlingResolution {
@@ -19,7 +18,6 @@ interface StickhandlingResolution {
   stickhandlingFrequency: number
   stickhandlingStreakStart: number
   stickhandlingLastActiveTime: number
-  silkyMittsAwarded: boolean
 }
 
 interface StickhandlingStateParams {
@@ -32,7 +30,6 @@ interface StickhandlingStateParams {
   currentFrequency: number
   streakStart: number
   lastActiveTime: number
-  silkyMittsAwarded: boolean
   now: number
 }
 
@@ -56,7 +53,6 @@ function resolveStickhandlingState(
       stickhandlingFrequency: 0,
       stickhandlingStreakStart: 0,
       stickhandlingLastActiveTime: 0,
-      silkyMittsAwarded: false,
     }
   }
 
@@ -70,7 +66,6 @@ function resolveStickhandlingState(
       stickhandlingFrequency: canUseBrowserGrace ? params.currentFrequency : 0,
       stickhandlingStreakStart: canUseBrowserGrace ? params.streakStart : 0,
       stickhandlingLastActiveTime: params.lastActiveTime,
-      silkyMittsAwarded: canUseBrowserGrace ? params.silkyMittsAwarded : false,
     }
   }
 
@@ -95,7 +90,6 @@ function resolveStickhandlingState(
     stickhandlingFrequency,
     stickhandlingStreakStart,
     stickhandlingLastActiveTime,
-    silkyMittsAwarded: stickhandlingStreakStart > 0 ? params.silkyMittsAwarded : false,
   }
 }
 

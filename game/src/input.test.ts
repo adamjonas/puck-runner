@@ -294,17 +294,78 @@ describe('continuous game-over gestures', () => {
     stickhandling: { active: false, cooldown: false, frequency: 0, amplitude: 0 },
   }
 
+  const center: TrackingInput = { ...right, lane: 'center', raw: { x: .5, y: .5 } }
+  const left: TrackingInput = { ...right, lane: 'left', raw: { x: .2, y: .5 } }
+  const feed = (manager: InputManager, input: TrackingInput, from: number, to = from, step = 100) => {
+    for (let now = from; now <= to; now += step) manager['handleTrackingInput'](input, now)
+  }
+
+  it('ignores the side the run ended on until the ball has rested at center', () => {
+    const state = new GameState()
+    state.screen = 'game_over'
+    const onMenuRequested = vi.fn(), onReplayRequested = vi.fn()
+    const manager = new InputManager(state, { onMenuRequested, onReplayRequested })
+    feed(manager, left, 1000, 3000)
+    expect(onMenuRequested).not.toHaveBeenCalled()
+    expect([state.gameOverAction, state.gameOverActionProgress, state.gameOverCentered]).toEqual([null, 0, false])
+
+    // Crossing the middle on the way to the other side is not resting there.
+    feed(manager, center, 3100)
+    feed(manager, right, 3150, 4000)
+    expect(onReplayRequested).not.toHaveBeenCalled()
+    expect(state.gameOverCentered).toBe(false)
+
+    feed(manager, center, 4100, 4250, 50)
+    expect(state.gameOverCentered).toBe(true)
+    feed(manager, left, 4300, 5000)
+    expect(onMenuRequested).toHaveBeenCalledOnce()
+    expect(onReplayRequested).not.toHaveBeenCalled()
+  })
+
+  it('asks a ball that was lost on the result screen to come back through center', () => {
+    const state = new GameState()
+    state.screen = 'game_over'
+    const onReplayRequested = vi.fn()
+    const manager = new InputManager(state, { onReplayRequested })
+    feed(manager, center, 1000, 1200)
+    expect(state.gameOverCentered).toBe(true)
+    // It rolls off the surface and is put back down on the right.
+    feed(manager, { ...right, confidence: 0 }, 1300, 2500)
+    expect(state.gameOverCentered).toBe(false)
+    feed(manager, right, 2600, 3600)
+    expect(onReplayRequested).not.toHaveBeenCalled()
+    // One or two hidden frames change nothing.
+    feed(manager, center, 3700, 3900)
+    feed(manager, { ...right, confidence: 0 }, 3916, 3932, 16)
+    feed(manager, right, 3950, 4650)
+    expect(onReplayRequested).toHaveBeenCalledOnce()
+  })
+
+  it('starts each result screen uncentered', () => {
+    const state = new GameState()
+    state.beginPlaying(1000)
+    state.gameOverCentered = true
+    state.loseLife(); state.loseLife(); state.loseLife()
+    expect(state.screen).toBe('game_over')
+    expect(state.gameOverCentered).toBe(false)
+  })
+
   it('clears the hold meter on a silent stream and on disconnect', () => {
     const state = new GameState()
     state.screen = 'game_over'
     const manager = new InputManager(state)
+    feed(manager, center, 700, 900)
     manager['handleTrackingInput'](right, 1000)
     manager['handleTrackingInput'](right, 1150)
     expect(state.gameOverActionProgress).toBeGreaterThan(0)
     manager.expireStaleInput(1400)
     expect(state.gameOverActionProgress).toBe(0)
     expect(state.gameOverAction).toBeNull()
+    // The stream went quiet, so the ball has to be seen at center again.
     manager['handleTrackingInput'](right, 1500)
+    expect(state.gameOverAction).toBeNull()
+    feed(manager, center, 1600, 1800)
+    manager['handleTrackingInput'](right, 1900)
     expect(state.gameOverAction).toBe('replay')
     manager.resetTrackingState()
     expect(state.gameOverAction).toBeNull()
@@ -315,12 +376,14 @@ describe('continuous game-over gestures', () => {
     state.screen = 'game_over'
     const onReplayRequested = vi.fn()
     const manager = new InputManager(state, { onReplayRequested })
+    feed(manager, center, 700, 900)
     manager['handleTrackingInput'](right, 1000)
     manager['handleTrackingInput'](right, 3000)
     expect(onReplayRequested).not.toHaveBeenCalled()
     expect(state.gameOverActionProgress).toBe(0)
-    for (let now = 3100; now <= 3700; now += 100) manager['handleTrackingInput'](right, now)
-    expect(onReplayRequested).toHaveBeenCalledExactlyOnceWith(3700)
+    feed(manager, center, 3100, 3300)
+    feed(manager, right, 3400, 4100)
+    expect(onReplayRequested).toHaveBeenCalledExactlyOnceWith(4100)
   })
 })
 

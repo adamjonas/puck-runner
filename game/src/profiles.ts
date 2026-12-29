@@ -20,7 +20,6 @@ export interface PlayerProfile {
   name: string
   highScore: number
   gamesPlayed: number
-  bestCombo: string
   tutorialComplete: boolean
   penaltyBest?: number
   stickhandleBest?: number
@@ -39,7 +38,6 @@ export const BUILTIN_PROFILES: PlayerProfile[] = [
     tagline: 'Scores goals and plays violin — on the same day!',
     highScore: 0,
     gamesPlayed: 0,
-    bestCombo: '',
     tutorialComplete: false,
   },
   {
@@ -50,7 +48,6 @@ export const BUILTIN_PROFILES: PlayerProfile[] = [
     tagline: 'Goes side to side. Favorite move: one foot stop.',
     highScore: 0,
     gamesPlayed: 0,
-    bestCombo: '',
     tutorialComplete: false,
   },
   {
@@ -61,7 +58,6 @@ export const BUILTIN_PROFILES: PlayerProfile[] = [
     tagline: 'Codes on land, sails on water, scores on ice.',
     highScore: 0,
     gamesPlayed: 0,
-    bestCombo: '',
     tutorialComplete: false,
   },
 ]
@@ -126,7 +122,6 @@ export function addProfile(name: string): PlayerProfile | null {
     name: trimmed,
     highScore: 0,
     gamesPlayed: 0,
-    bestCombo: '',
     tutorialComplete: false,
   })
 
@@ -156,15 +151,13 @@ export function deleteProfile(name: string): boolean {
 
 /**
  * Update a profile after a game.
- * Updates high score if beaten, increments gamesPlayed,
- * and optionally records the best combo name.
+ * Updates high score if beaten and increments gamesPlayed.
  *
  * @returns The updated profile, or `null` if not found.
  */
 export function updateProfile(
   name: string,
   score: number,
-  combo?: string,
   tutorialComplete?: boolean,
 ): PlayerProfile | null {
   return updateStoredProfile(name, (profile) => {
@@ -172,10 +165,6 @@ export function updateProfile(
 
     if (score > profile.highScore) {
       profile.highScore = score
-    }
-
-    if (combo && (!profile.bestCombo || combo !== profile.bestCombo)) {
-      profile.bestCombo = combo
     }
 
     if (tutorialComplete !== undefined) {
@@ -186,7 +175,6 @@ export function updateProfile(
 
 interface RunResultUpdate {
   score: number
-  combo?: string
 }
 
 export function recordRunResult(
@@ -198,10 +186,6 @@ export function recordRunResult(
 
     if (result.score > profile.highScore) {
       profile.highScore = result.score
-    }
-
-    if (result.combo && (!profile.bestCombo || result.combo !== profile.bestCombo)) {
-      profile.bestCombo = result.combo
     }
   })
 }
@@ -259,7 +243,6 @@ export function resetProfileStats(name: string): PlayerProfile | null {
   return updateStoredProfile(name, (profile) => {
     profile.highScore = 0
     profile.gamesPlayed = 0
-    profile.bestCombo = ''
     delete profile.penaltyBest
     delete profile.stickhandleBest
     delete profile.rushBest
@@ -304,7 +287,6 @@ function mergeBuiltinProfile(
     ...builtin,
     highScore: saved?.highScore ?? builtin.highScore,
     gamesPlayed: saved?.gamesPlayed ?? builtin.gamesPlayed,
-    bestCombo: saved?.bestCombo ?? builtin.bestCombo,
     tutorialComplete: saved?.tutorialComplete ?? builtin.tutorialComplete,
     penaltyBest: saved?.penaltyBest,
     stickhandleBest: saved?.stickhandleBest,
@@ -317,7 +299,6 @@ function normalizeCustomProfile(profile: PlayerProfile): PlayerProfile {
     name: profile.name.trim(),
     highScore: profile.highScore,
     gamesPlayed: profile.gamesPlayed,
-    bestCombo: profile.bestCombo,
     tutorialComplete: profile.tutorialComplete,
     penaltyBest: profile.penaltyBest,
     stickhandleBest: profile.stickhandleBest,
@@ -362,9 +343,10 @@ function isValidProfile(value: unknown): value is PlayerProfile {
   const valid =
     typeof obj.name === 'string' &&
     typeof obj.highScore === 'number' &&
-    typeof obj.gamesPlayed === 'number' &&
-    typeof obj.bestCombo === 'string'
+    typeof obj.gamesPlayed === 'number'
   if (!valid) return false
+  // Combos are gone. Players saved while the game had them still carry one.
+  delete obj.bestCombo
   if (obj.penaltyBest !== undefined && !validPenaltyResult(obj.penaltyBest)) delete obj.penaltyBest
   if (obj.rushBest !== undefined && (!validCount(obj.rushBest) || obj.rushBest > RUSH_WAVES)) delete obj.rushBest
   if (obj.stickhandleBest !== undefined && !validCount(obj.stickhandleBest)) delete obj.stickhandleBest

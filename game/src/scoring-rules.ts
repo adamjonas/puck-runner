@@ -1,14 +1,9 @@
-import type { Lane } from '@shared/protocol'
-import type { GameEvent } from './combos'
 import type { SoundName } from './audio'
-import { SILKY_MITTS_THRESHOLD_MS } from './game-state-config'
 
 export type ScoringAnnouncement =
   | 'first_coin'
   | 'multiplier_5x'
   | 'life_lost'
-  | 'game_over'
-  | 'new_high_score'
   | 'speed_milestone'
 
 export interface HitResolution {
@@ -20,19 +15,10 @@ export interface HitResolution {
 }
 
 export interface CoinCollectionResolution {
-  events: GameEvent[]
   sounds: SoundName[]
   announcements: ScoringAnnouncement[]
   firstCoinAnnounced: boolean
   onFireAnnounced: boolean
-}
-
-export interface StickhandlingResolution {
-  scoreDelta: number
-  silkyMittsAwarded: boolean
-  comboText: string | null
-  comboTextUntil: number | null
-  sound: SoundName | null
 }
 
 export interface SurvivalResolution {
@@ -48,11 +34,10 @@ export interface SpeedAnnouncementResolution {
 export function resolveHitEffects(params: {
   lives: number
   score: number
-  highScore: number
+  /** The run beat the skater's own best. */
+  record: boolean
   playerName: string
 }): HitResolution {
-  const reachedNewHighScore = params.score >= params.highScore && params.score > 0
-
   if (params.lives > 0) {
     return {
       sounds: ['hit', 'life_lost'],
@@ -64,8 +49,9 @@ export function resolveHitEffects(params: {
   }
 
   return {
-    sounds: ['hit', 'game_over'],
-    announcements: reachedNewHighScore ? ['game_over', 'new_high_score'] : ['game_over'],
+    // The run goes quiet after these, so a new best has to sound now.
+    sounds: ['hit', params.record ? 'silky_mitts' : 'game_over'],
+    announcements: [],
     clearAnnouncer: true,
     muteAudio: true,
     persistRunScore: params.playerName ? params.score : null,
@@ -77,22 +63,14 @@ export function resolveCoinCollectionEffects(params: {
   firstCoinAnnounced: boolean
   multiplier: number
   onFireAnnounced: boolean
-  lane: Lane
-  now: number
 }): CoinCollectionResolution {
   if (params.collected <= 0) {
     return {
-      events: [],
       sounds: [],
       announcements: [],
       firstCoinAnnounced: params.firstCoinAnnounced,
       onFireAnnounced: params.onFireAnnounced,
     }
-  }
-
-  const events: GameEvent[] = []
-  for (let i = 0; i < params.collected; i++) {
-    events.push({ type: 'coin_collected', time: params.now, lane: params.lane })
   }
 
   const announcements: ScoringAnnouncement[] = []
@@ -112,7 +90,6 @@ export function resolveCoinCollectionEffects(params: {
   }
 
   return {
-    events,
     sounds: ['coin'],
     announcements,
     firstCoinAnnounced,
@@ -131,33 +108,6 @@ export function resolveTouchDelta({ reported, baseline }: {
   if (baseline === null || reported < baseline) return { paid: 0, baseline: reported }
   // Consume the full counter even when capping a burst, so a repeated frame pays nothing.
   return { paid: Math.min(reported - baseline, MAX_TOUCHES_PER_MESSAGE), baseline: reported }
-}
-
-export function resolveStickhandlingUpdate(params: {
-  screen: string
-  stickhandlingActive: boolean
-  stickhandlingStreakStart: number
-  silkyMittsAwarded: boolean
-  now: number
-}): StickhandlingResolution {
-  if (params.screen !== 'playing' || !params.stickhandlingActive || params.silkyMittsAwarded ||
-      params.stickhandlingStreakStart <= 0 || params.now - params.stickhandlingStreakStart < SILKY_MITTS_THRESHOLD_MS) {
-    return {
-      scoreDelta: 0,
-      silkyMittsAwarded: params.silkyMittsAwarded,
-      comboText: null,
-      comboTextUntil: null,
-      sound: null,
-    }
-  }
-
-  return {
-    scoreDelta: 50,
-    silkyMittsAwarded: true,
-    comboText: 'SILKY MITTS!',
-    comboTextUntil: params.now + 2000,
-    sound: 'silky_mitts',
-  }
 }
 
 export function resolveSurvivalScore(params: {

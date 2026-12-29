@@ -7,6 +7,7 @@ import {
 } from '@shared/protocol'
 
 import { isTrackingInput, isClockSyncResponse } from './tracking-validation'
+import { reportOnce } from './report-once'
 
 interface TrackerConnectionHandlers {
   onRelayChange: (connected: boolean) => void
@@ -45,9 +46,14 @@ export class TrackerConnection {
     }
 
     this.ws.onmessage = (event) => {
+      const recvTs = performance.now()
+      let msg
       try {
-        const recvTs = performance.now()
-        const msg = JSON.parse(event.data)
+        msg = JSON.parse(event.data)
+      } catch {
+        return // Drop malformed messages
+      }
+      try {
         if (isTrackingInput(msg)) {
           this.handlers.onTrackingInput(msg, recvTs)
         } else if (isClockSyncResponse(msg)) {
@@ -61,8 +67,9 @@ export class TrackerConnection {
         } else if (msg?.type === MESSAGE_TYPES.trackerDisconnected) {
           this.handlers.onTrackerDisconnected()
         }
-      } catch {
-        // Drop malformed messages
+      } catch (error) {
+        // A fault in the game is not a bad message. Say so, and keep listening.
+        reportOnce('Handling a tracker message', error)
       }
     }
 

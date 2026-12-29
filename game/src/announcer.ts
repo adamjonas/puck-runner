@@ -109,20 +109,8 @@ export function announceMultiplier5x(a: Announcer): void {
   a.announce('🔥 ON FIRE! 🔥', 'combo', 3)
 }
 
-export function announceCombo(a: Announcer, comboName: string): void {
-  a.announce(`⚡ ${comboName}! ⚡`, null, 4)
-}
-
 export function announceHitObstacle(a: Announcer): void {
   a.announce(pick(HIT_LINES), null, 3)
-}
-
-export function announceGameOver(a: Announcer): void {
-  a.announce('🏁 Game over!', null, 5)
-}
-
-export function announceNewHighScore(a: Announcer): void {
-  a.announce('🏆 NEW HIGH SCORE! 🏆', 'silky_mitts', 5)
 }
 
 export function announceSpeedMilestone(a: Announcer): void {

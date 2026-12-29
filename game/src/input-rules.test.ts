@@ -27,7 +27,6 @@ describe('input-rules', () => {
         currentFrequency: 0,
         streakStart: 0,
         lastActiveTime: 0,
-        silkyMittsAwarded: true,
         now: 1000,
       },
     }).shouldApplyControls).toBe(false)
@@ -48,7 +47,6 @@ describe('input-rules', () => {
         currentFrequency: 0,
         streakStart: 0,
         lastActiveTime: 0,
-        silkyMittsAwarded: false,
         now: 1000,
       },
     })).toMatchObject({
@@ -56,7 +54,6 @@ describe('input-rules', () => {
       stickhandlingActive: true,
       stickhandlingLastActiveTime: 1000,
       stickhandlingStreakStart: 1000,
-      silkyMittsAwarded: false,
     })
 
     expect(resolveControllableTracking({
@@ -73,14 +70,12 @@ describe('input-rules', () => {
         currentFrequency: 4.2,
         streakStart: 1000,
         lastActiveTime: 1000,
-        silkyMittsAwarded: true,
         now: 1700,
       },
     })).toMatchObject({
       shouldApplyControls: true,
       stickhandlingStreakStart: 0,
       stickhandlingLastActiveTime: 1000,
-      silkyMittsAwarded: false,
     })
   })
 
@@ -99,7 +94,6 @@ describe('input-rules', () => {
         currentFrequency: 4.2,
         streakStart: 1000,
         lastActiveTime: 1500,
-        silkyMittsAwarded: true,
         now: 1900,
       },
     })).toMatchObject({
@@ -107,7 +101,6 @@ describe('input-rules', () => {
       stickhandlingFrequency: 4.2,
       stickhandlingStreakStart: 1000,
       stickhandlingLastActiveTime: 1500,
-      silkyMittsAwarded: true,
     })
   })
 
@@ -126,7 +119,6 @@ describe('input-rules', () => {
         currentFrequency: 0,
         streakStart: 0,
         lastActiveTime: 0,
-        silkyMittsAwarded: false,
         now: 1000,
       },
     })).toMatchObject({
@@ -152,7 +144,6 @@ describe('input-rules', () => {
         currentFrequency: 4.2,
         streakStart: 1000,
         lastActiveTime: 1000,
-        silkyMittsAwarded: false,
         now: 1400,
       },
     })).toMatchObject({
@@ -174,7 +165,6 @@ describe('input-rules', () => {
         currentFrequency: 4.2,
         streakStart: 1000,
         lastActiveTime: 1000,
-        silkyMittsAwarded: false,
         now: 1501,
       },
     })).toMatchObject({

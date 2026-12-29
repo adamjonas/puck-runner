@@ -8,6 +8,8 @@ A photo works best when the face fills most of the square, looks at the camera a
 
 ## The goalie's own head
 
+These settings apply to solo Penalty Shot. In **Colby vs Cora** the goalie always wears the opposing skater’s helmet from their player page.
+
 A picture named `goalie` (`goalie.webp`, `goalie.png`) is not dealt out with the rest. It is a whole head, helmet and all, and the goalie wears it in every series. Delete it and the goalie goes back to a random face.
 
 It has to be a cutout on a clear background, `.webp` or `.png`: a square, with the head upright in the middle, about six parts in a hundred of the square left clear above and below it. The head should be about two thirds as wide as it is tall, like a goalie mask seen from the front. Around 768 pixels a side is plenty.

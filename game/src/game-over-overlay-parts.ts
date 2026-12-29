@@ -1,10 +1,11 @@
 import { icon } from './icons'
+import { starCardMarkup } from './star-card'
 
 export const resultMarkup = `
   <div class="finish-scene" aria-hidden="true">
     <img src="/art/final-whistle.webp" alt="" fetchpriority="low">
     <div class="finish-sparkle"></div>
-  </div>
+  </div>${starCardMarkup}
   <div class="confetti" aria-hidden="true"></div>
   <section class="results">
     <div class="result-flag eyebrow"><span>Final score</span></div>
@@ -16,6 +17,7 @@ export const resultMarkup = `
       <div><span class="eyebrow">High score</span><strong class="result-best"></strong></div>
     </div>
     <p class="result-message"></p>
+    <p class="result-center" role="status" hidden>Center the ball to enable gestures</p>
     <div class="result-actions">
       <div>
         <button class="secondary menu" aria-keyshortcuts="Escape M">${icon('back')}Main menu<i></i></button>

@@ -9,6 +9,9 @@ it('reads a title from a file name', () => {
   expect(trackTitle('03 Born to Run.m4a')).toBe('Born to Run')
   expect(trackTitle('Bon_Jovi_-_Its_My_Life.mp3')).toBe('Bon Jovi - Its My Life')
   expect(trackTitle('/music/AC-DC - Thunderstruck.mp3')).toBe('AC-DC - Thunderstruck')
+  expect(trackTitle('/music/Born%20to%20Run.mp3')).toBe('Born to Run')
+  // A percent sign that is no escape must not stop the game from loading.
+  expect(trackTitle('/music/100% Hockey.mp3')).toBe('100% Hockey')
 })
 
 it('plays at full volume on menus, results and every mode, and drops low only while fixing tracking', () => {
@@ -34,6 +37,7 @@ it('plays at full volume on menus, results and every mode, and drops low only wh
 function fakeAudio() {
   const audio = {
     src: '', volume: 1, currentTime: 0, paused: true, onended: null as null | (() => void),
+    onerror: null as null | (() => void),
     play: vi.fn(() => { audio.paused = false; return Promise.resolve() }),
     pause: vi.fn(() => { audio.paused = true }),
   }
@@ -153,4 +157,45 @@ it('stays silent with an empty library', () => {
   player.update(false, 16)
   expect(create).not.toHaveBeenCalled()
   expect(player.nowPlaying).toBeNull()
+})
+
+it('skips a song that will not load, and stops asking once every song has failed in a row', () => {
+  const audio = fakeAudio()
+  const player = new MusicPlayer(library, () => audio, () => true)
+  player.update(false, 16)
+  expect(audio.src).toBe('/music/AC-DC - Thunderstruck.mp3')
+  audio.onerror!()
+  expect(audio.src).toBe('/music/03 Born to Run.m4a')
+  expect(player.nowPlaying).toBe('Born to Run')
+  audio.onended!() // one that plays through starts the count again
+  audio.onerror!()
+  audio.onerror!()
+  expect(player.nowPlaying).toBe('Born to Run')
+
+  audio.onerror!()
+  audio.onerror!()
+  audio.onerror!()
+  expect(player.nowPlaying).toBeNull()
+  const plays = audio.play.mock.calls.length
+  player.update(false, 16)
+  player.unblock()
+  player.update(false, 16)
+  expect(audio.play).toHaveBeenCalledTimes(plays)
+})
+
+it('moves on at once, without waiting for a click, when the browser cannot play the file', async () => {
+  const audio = fakeAudio()
+  let playable = false
+  audio.play = vi.fn(() => playable ? Promise.resolve()
+    : Promise.reject(Object.assign(new Error('no supported source'), { name: 'NotSupportedError' })))
+  const player = new MusicPlayer(library, () => audio, () => true)
+  player.update(false, 16)
+  const errorOnFirstSong = audio.onerror!
+  playable = true
+  await Promise.resolve(); await Promise.resolve()
+  expect(audio.src).toBe('/music/03 Born to Run.m4a')
+  expect(player.nowPlaying).toBe('Born to Run')
+  // The page's own error event for that first file must not skip a second song.
+  errorOnFirstSong()
+  expect(audio.src).toBe('/music/03 Born to Run.m4a')
 })

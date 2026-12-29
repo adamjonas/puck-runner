@@ -28,9 +28,11 @@ export class HudOverlayView {
     this.el('.leave-lesson').onclick = this.el('.recovery button').onclick = onMenu ?? null
     const signal = this.el('.signal button')
     const latency = this.el('#latency')
-    signal.onclick = () => {
+    signal.onclick = event => {
       latency.hidden = !latency.hidden
       signal.setAttribute('aria-expanded', String(!latency.hidden))
+      // Space and Enter belong to the game after a mouse or finger press.
+      if (event.detail > 0) signal.blur()
     }
     root.append(this.hud)
   }
@@ -99,14 +101,12 @@ export class HudOverlayView {
     if (state.touchStreak > 0) updateText(this.el('.handling b'), 'Stickhandling ×' + state.touchStreak)
 
     const hit = playing && now - state.lastHitTime < 700
-    const combo = playing && state.comboText && now < state.comboTextUntil
     show(this.el('.ice-flash'), hit)
-    const text = hit ? 'Hit · Lane blocked' : combo ? state.comboText : playing && !go ? announcer.getCurrentText() : ''
+    const text = hit ? 'Hit · Lane blocked' : playing && !go ? announcer.getCurrentText() : ''
     const callout = this.el('.callout')
     show(callout, !!text)
     if (text) {
       callout.classList.toggle('hit', hit)
-      callout.classList.toggle('bonus', !!combo && !hit)
       const label = this.el('.callout strong')
       if (updateText(label, plainCallout(text))) punch(label, 1.2)
     }

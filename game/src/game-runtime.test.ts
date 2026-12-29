@@ -87,6 +87,29 @@ describe('GameRuntime', () => {
     expect(scoring.update).toHaveBeenCalledTimes(2)
   })
 
+  it('marks the ball unseen from its first missing frame until it is back, and never without a phone', () => {
+    state.screen = 'playing'
+    runtime.update(900, 16)
+    expect(state.ballUnseen).toBe(false) // keyboard play
+    state.trackerConnected = true
+    const frame = (now: number, confidence: number) => {
+      state.lastInputTime = now
+      state.confidence = confidence
+      runtime.update(now, 16)
+      return state.ballUnseen
+    }
+    expect(frame(1000, .9)).toBe(false)
+    expect(frame(1100, 0)).toBe(true)
+    expect(state.screen).toBe('playing')
+    expect(frame(1200, .9)).toBe(false)
+    // After the pause and the countdown back, the run starts seen.
+    for (let now = 1300; now <= 2400; now += 100) frame(now, 0)
+    expect(state.screen).toBe('paused')
+    for (let now = 2500; now <= 5300; now += 100) frame(now, .9)
+    expect(state.screen).toBe('playing')
+    expect(state.ballUnseen).toBe(false)
+  })
+
   it('pauses after silent disconnection even if the last sample had high confidence', () => {
     state.screen = 'playing'
     state.trackerConnected = false
@@ -134,7 +157,7 @@ describe('GameRuntime', () => {
     state.startTime = 1000
     state.lastInputTime = 1000
     state.confidence = 0
-    state.comboTextUntil = 3000
+    state.transitionEnd = 3000
     state.run.lastSurvivalTick = 1000
     runtime.update(2101, 16)
     expect(state.screen).toBe('paused')
@@ -146,9 +169,27 @@ describe('GameRuntime', () => {
     }
     expect(state.screen).toBe('tutorial')
     expect(state.startTime).toBe(4499)
-    expect(state.comboTextUntil).toBe(6499)
+    expect(state.transitionEnd).toBe(6499)
     expect(state.run.lastSurvivalTick).toBe(4499)
     expect(scoring.update).not.toHaveBeenCalled()
+  })
+
+  it('leaves a long gap between frames, such as a hidden tab, out of the run', () => {
+    state.startCountdown(1000)
+    runtime.update(4000, 16)
+    for (let now = 4100; now <= 5000; now += 100) runtime.update(now, 16)
+    expect(state.elapsed).toBe(1000)
+    const { speed } = state
+    const survived = state.run.lastSurvivalTick
+
+    // The tab was hidden for a minute. The loop never steps more than 50 ms.
+    runtime.update(65000, 50)
+    expect(state.screen).toBe('playing')
+    expect(state.elapsed).toBe(1050)
+    expect(state.speed).toBeCloseTo(speed, 2)
+    expect(state.run.lastSurvivalTick).toBe(survived + 59950)
+    runtime.update(65100, 16)
+    expect(state.elapsed).toBe(1150)
   })
 
   it('tracks fps and mirrors input rate into GameState', () => {

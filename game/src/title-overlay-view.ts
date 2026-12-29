@@ -4,7 +4,7 @@ import type { GameState } from './game-state'
 import {
   addProfile, BUILTIN_PROFILES, deleteProfile, findProfile, loadProfiles, resetProfileStats, type PlayerProfile,
 } from './profiles'
-import { PENALTY_SHOTS } from './penalty-series'
+import { PENALTY_SHOTS, type PenaltyMode } from './penalty-series'
 import { icon } from './icons'
 import { mountIceSpray, skaterCard, titleMarkup } from './title-overlay-parts'
 import { PlayerPageView } from './player-page'
@@ -22,7 +22,7 @@ export function resolveSelectedProfile(
 interface TitleOverlayViewOptions {
   root: HTMLDivElement
   onStart: () => void
-  onPenalty?: () => void
+  onPenalty?: (mode: PenaltyMode) => void
   onRush?: () => void
   onStickhandle?: () => void
   onTrackingCheck?: () => void
@@ -51,14 +51,15 @@ export class TitleOverlayView {
     this.best = this.get('.best strong')
     this.connection = this.get('.connection')
     this.get('.start-run').onclick = options.onStart
-    this.get('.start-penalty').onclick = options.onPenalty ?? null
+    this.get('.start-penalty').onclick = () => options.onPenalty?.('solo')
+    this.get('.start-duel').onclick = () => options.onPenalty?.('duel')
     this.get('.start-rush').onclick = options.onRush ?? null
     this.get('.start-stickhandle').onclick = options.onStickhandle ?? null
     this.get('.check-tracking').onclick = options.onTrackingCheck ?? null
     mountIceSpray(this.get('.ice-spray'))
     this.playerPage = new PlayerPageView(this.overlay, {
       onPlay: options.onStart,
-      onPenalty: options.onPenalty ?? (() => {}),
+      onPenalty: () => options.onPenalty?.('solo'),
       onRush: options.onRush ?? (() => {}),
     })
     this.get('.page-link').onclick = () => this.openPlayerPage()
@@ -106,7 +107,7 @@ export class TitleOverlayView {
       reset.innerHTML = icon('trash')
       reset.append(`Reset ${name}’s stats`)
       reset.onclick = () => {
-        if (!window.confirm(`Reset ${name}’s stats? Their high score, runs played, best combo and Penalty Shot, Stickhandle and Defender Rush bests are cleared. This cannot be undone.`)) return
+        if (!window.confirm(`Reset ${name}’s stats? Their high score, runs played and Penalty Shot, Stickhandle and Defender Rush bests are cleared. This cannot be undone.`)) return
         resetProfileStats(name)
         this.profiles = loadProfiles()
         this.selected = this.profiles.find(p => p.name === this.getSelectedProfile()) ?? null
@@ -151,6 +152,7 @@ export class TitleOverlayView {
       this.overlay.hidden = false
     }
     state.playerName = this.getSelectedProfile() ?? ''
+    state.personalBest = this.selected?.highScore ?? null
     if (this.highScore !== state.highScore) {
       this.highScore = state.highScore
       this.best.textContent = this.highScore.toLocaleString()
@@ -184,7 +186,10 @@ export class TitleOverlayView {
 
   private select(profile: PlayerProfile | null): void {
     this.selected = profile
-    if (this.state) this.state.playerName = profile?.name ?? ''
+    if (this.state) {
+      this.state.playerName = profile?.name ?? ''
+      this.state.personalBest = profile?.highScore ?? null
+    }
     if (this.roster.open) this.roster.close()
     this.renderSkaters()
     this.get('.start-run').focus({ preventScroll: true })
@@ -229,6 +234,8 @@ export class TitleOverlayView {
           deleteProfile(profile.name)
           this.profiles = loadProfiles()
           this.selected = this.profiles.find(p => p.name === this.getSelectedProfile()) ?? null
+          // Their score may have been the best on the board.
+          if (this.state) this.state.highScore = Math.max(0, ...this.profiles.map(p => p.highScore))
           this.renderSkaters()
           this.renderRoster()
         }

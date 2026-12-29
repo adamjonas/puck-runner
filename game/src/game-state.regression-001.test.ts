@@ -12,6 +12,7 @@ describe('ISSUE-001: isNewHighScore flag', () => {
     state.beginPlaying(4000)
     state.score = 100
     state.highScore = 50
+    state.personalBest = 50
 
     state.loseLife() // 3 → 2 (no game over yet)
     state.loseLife() // 2 → 1
@@ -28,6 +29,7 @@ describe('ISSUE-001: isNewHighScore flag', () => {
     state.beginPlaying(4000)
     state.score = 30
     state.highScore = 50
+    state.personalBest = 50
 
     state.loseLife()
     state.loseLife()
@@ -44,6 +46,7 @@ describe('ISSUE-001: isNewHighScore flag', () => {
     state.beginPlaying(4000)
     state.score = 100
     state.highScore = 0
+    state.personalBest = 0
     state.loseLife()
     state.loseLife()
     state.loseLife()
@@ -60,6 +63,7 @@ describe('ISSUE-001: isNewHighScore flag', () => {
     state.beginPlaying(4000)
     state.score = 50
     state.highScore = 50
+    state.personalBest = 50
 
     state.loseLife()
     state.loseLife()

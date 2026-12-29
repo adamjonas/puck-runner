@@ -106,7 +106,11 @@ describe('the defenders in Defender Rush', () => {
       expect(run.phase).toBe('result')
       rink.update(run, .5, camera, false)
       expect(faces(scene).map(face => face.material.map)).toEqual(waves[waves.length - 1].photos)
-      run.update(run.duration - run.phaseMs)
+      // Even the shortest breaks must leave time for the skaters to exit.
+      run.update(run.duration - 50)
+      rink.update(run, .5, camera, false)
+      expect(faces(scene), 'end of wave ' + run.wave).toHaveLength(0)
+      run.update(50)
     }
     return waves
   }

@@ -1,26 +1,16 @@
 import type { Lane } from '@shared/protocol'
+import { RushDeke } from './rush-deke'
 import { redirectDefender, type Threat } from './rush-motion'
-import { resolveTouchDelta } from './scoring-rules'
 import { BLINK_MS, BLINK_SAMPLES } from './stickhandle-run'
 
 export const ZONES: readonly Lane[] = ['left', 'center', 'right']
-export type RushEvent = 'tick' | 'attack' | 'touch' | 'clear' | 'hit' | 'complete'
+export type RushEvent = 'tick' | 'attack' | 'cross' | 'clear' | 'hit' | 'complete'
 type Phase = 'countdown' | 'attack' | 'result' | 'complete'
 
-// The faster half only asks for one move into the open zone.
-const firstHalf = [
-  { kind: 'dodge' },
-  { kind: 'dodge' },
-  { kind: 'protect', reversals: 2 },
-  { kind: 'dodge' },
-  { kind: 'trap' },
-  { kind: 'protect', reversals: 3 },
-] as const
-const zonePlay = { kind: 'trap' } as const
-
-export const RUSH_WAVES = firstHalf.length * 2
-const FIRST_APPROACH_MS = 2800
-const LAST_APPROACH_MS = 680
+export const RUSH_WAVES = 15
+const FIRST_APPROACH_MS = 2300
+const LAST_APPROACH_MS = 900
+const LAST_DEKE_WAVE = 6
 
 export class DefenderRush {
   phase: Phase = 'countdown'
@@ -32,10 +22,8 @@ export class DefenderRush {
   readonly results: boolean[] = []
   threats: Threat[] = []
   score = 0
-  protects = 0
-  touches = 0
-  private baseline: number | null = null
-  private hasCounter = false
+  deke: RushDeke | null = null
+  private lastWing: 'left' | 'right' = 'right'
   private seenAt = -Infinity
   private unseen = 0
   private centerAt: number | null = null
@@ -44,10 +32,12 @@ export class DefenderRush {
 
   constructor(readonly tracked: boolean, readonly previousBest = 0, private readonly emit?: (event: RushEvent) => void) {}
 
-  get secondHalf(): boolean { return this.wave > firstHalf.length }
-  private get play() { return this.secondHalf ? zonePlay : firstHalf[this.wave - 1] }
-  get kind() { return this.play.kind }
-  get required(): number { return this.play.kind === 'protect' ? this.play.reversals : 0 }
+  // Adding waves extends the double teams without moving the stickhandling drills.
+  private get doubleTeamsOnly(): boolean { return this.wave > LAST_DEKE_WAVE }
+  get kind(): 'dodge' | 'trap' | 'stickhandle' {
+    if (this.deke) return 'stickhandle'
+    return this.doubleTeamsOnly || this.wave === 5 ? 'trap' : 'dodge'
+  }
   get rampProgress(): number { return (this.wave - 1) / (RUSH_WAVES - 1) }
   get approachMs(): number {
     // Round each deadline independently so the last wave hits the target exactly.
@@ -59,52 +49,17 @@ export class DefenderRush {
     if (this.phase === 'complete') return 0
     return this.approachMs
   }
-  get ready(): boolean {
-    return this.kind === 'protect' ? this.lane === this.origin && this.touches >= this.required : !this.blocked(this.lane)
-  }
-  get needsCounter(): boolean {
-    return this.tracked && this.phase === 'attack' && this.kind === 'protect' && !this.hasCounter
-  }
+  get ready(): boolean { return this.deke?.complete ?? !this.blocked(this.lane) }
   get newBest(): boolean { return this.phase === 'complete' && this.score > this.previousBest }
   blocked(lane: Lane): boolean { return this.threats.some(t => t.lane === lane) }
 
+  /** Keyboard practice. With a phone connected the ball decides the zone. */
   move(lane: Lane): void {
     if (!this.tracked && this.phase !== 'complete') this.setLane(lane)
   }
 
-  handle(): void {
-    if (!this.tracked) this.addTouches(1)
-  }
-
-  private setLane(lane: Lane): void {
-    if (lane !== this.lane) {
-      this.baseline = null
-      if (this.phase === 'attack') {
-        if (this.kind === 'protect' && this.ready) this.aimCheck(this.origin)
-        this.touches = 0
-      }
-    }
-    this.lane = lane
-  }
-
-  private aimCheck(lane: Lane): void {
-    redirectDefender(this.threats[0], lane, this.phaseMs, this.approachMs, this.time)
-  }
-
-  private addTouches(count: number): void {
-    if (this.phase !== 'attack' || this.kind !== 'protect' || this.lane !== this.origin ||
-        !count || this.touches === this.required) return
-    this.touches = Math.min(this.required, this.touches + count)
-    if (this.ready) {
-      // A wing fake draws the defender into the middle. In the middle,
-      // make them bite back toward the wing they came from.
-      const wing = this.threats[0].from < 0 ? 'left' : 'right'
-      this.aimCheck(this.origin === 'center' ? wing : 'center')
-    }
-    this.emit?.('touch')
-  }
-
-  track(lane: Lane, reported: number | undefined, now: number): void {
+  /** One frame with a visible ball, in the zone the phone reported. */
+  track(lane: Lane, now: number): void {
     if (this.phase === 'complete') {
       if (!this.centered) {
         if (lane !== 'center') this.centerAt = null
@@ -119,13 +74,18 @@ export class DefenderRush {
     if (this.unseen && now - this.seenAt > BLINK_MS) this.loseSignal()
     this.seenAt = now
     this.unseen = 0
-    this.hasCounter = reported !== undefined
-    this.setLane(lane)
-    if (this.phase !== 'attack' || this.kind !== 'protect' || lane !== this.origin) return
-    // Establish a fresh reference on entry. The phone owns reversal detection.
-    const delta = resolveTouchDelta({ reported, baseline: this.baseline })
-    this.baseline = delta.baseline
-    this.addTouches(delta.paid)
+    this.setLane(lane, now)
+  }
+
+  private setLane(lane: Lane, sampleMs?: number): void {
+    this.lane = lane
+    const deke = this.deke
+    if (this.phase !== 'attack' || !deke?.visit(lane, sampleMs)) return
+    if (deke.complete) {
+      const unused = ZONES.find(zone => !deke.pair.includes(zone))!
+      redirectDefender(this.threats[0], unused, this.phaseMs, this.approachMs, this.time)
+    }
+    this.emit?.('cross')
   }
 
   blink(now: number): void {
@@ -134,26 +94,43 @@ export class DefenderRush {
   }
 
   loseSignal(): void {
-    this.baseline = null
     this.centerAt = null
     this.centered = false
     this.seenAt = -Infinity
+    if (this.tracked) this.deke?.loseSignal()
+  }
+
+  private startDeke(side: number): RushDeke | null {
+    // Give the widest pair the longest window. Start the next pair on
+    // the player's wing, then use the other wing for the final deke.
+    if (this.wave === 2) return new RushDeke(['left', 'right'], this.origin)
+    if (this.wave === 4) {
+      const left = this.origin === 'left' || (this.origin === 'center' && side < 0)
+      this.lastWing = left ? 'right' : 'left'
+      return new RushDeke(left ? ['left', 'center'] : ['center', 'right'], this.origin)
+    }
+    if (this.wave === LAST_DEKE_WAVE) {
+      return new RushDeke(this.lastWing === 'left' ? ['left', 'center'] : ['center', 'right'], this.origin)
+    }
+    return null
   }
 
   private launch(): void {
     this.origin = this.lane
-    this.touches = 0
-    this.baseline = null
     const side = this.firstSide * (this.wave % 2 ? 1 : -1)
+    this.deke = this.startDeke(side)
     if (this.kind === 'trap') {
-      const choices = ZONES.filter(lane => lane !== this.origin)
+      // A successful wave five sets up the player on a valid starting zone.
+      const choices = ZONES.filter(lane => lane !== this.origin &&
+        (this.doubleTeamsOnly || lane === 'center' || lane === this.lastWing))
       const open = choices[Math.floor(Math.random() * choices.length)]
       // Alternate tight and wide approaches without changing time to contact.
-      const spread = this.secondHalf && this.wave % 2 === 1 ? .65 : 1.8
+      const spread = this.doubleTeamsOnly && this.wave % 2 === 1 ? .65 : 1.8
       this.threats = ZONES.filter(lane => lane !== open)
         .map((lane, i) => ({ lane, from: i ? spread : -spread }))
     } else {
-      this.threats = [{ lane: this.origin, from: side * (this.wave % 4 === 0 ? .45 : 1.72) }]
+      const lane = this.deke && !this.deke.pair.includes(this.origin) ? this.deke.pair[0] : this.origin
+      this.threats = [{ lane, from: side * (this.wave % 4 === 0 ? .45 : 1.72) }]
     }
     this.phase = 'attack'
     this.emit?.('attack')
@@ -161,7 +138,7 @@ export class DefenderRush {
 
   update(dt: number): void {
     if (!Number.isFinite(dt)) return
-    while (dt > 0 && this.phase !== 'complete' && !this.needsCounter) {
+    while (dt > 0 && this.phase !== 'complete') {
       const duration = this.duration
       const step = Math.min(dt, duration - this.phaseMs)
       const before = this.phaseMs
@@ -176,10 +153,7 @@ export class DefenderRush {
       else if (this.phase === 'attack') {
         const clear = this.ready
         this.results.push(clear)
-        if (clear) {
-          this.score++
-          if (this.kind === 'protect') this.protects++
-        }
+        if (clear) this.score++
         this.phase = 'result'
         this.emit?.(clear ? 'clear' : 'hit')
       } else if (this.wave === RUSH_WAVES) {

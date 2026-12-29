@@ -14,6 +14,7 @@ interface RinkViewOptions {
 }
 
 export class RinkView {
+  readonly centerIceScroll: number
   private readonly ice = iceTexture()
   private readonly boards = dasherTexture()
   private readonly glass = glassTexture()
@@ -44,6 +45,8 @@ export class RinkView {
     const front = nearZ + 10
     const length = front - back
     const center = (front + back) / 2
+    // The center stripe is halfway through the ice texture, measured from the front.
+    this.centerIceScroll = rinkLength / 2 - front
 
     // Floor extends beyond the first and last playable positions. Lighting falls
     // off toward the boards and the far end, without a moving shadow map.

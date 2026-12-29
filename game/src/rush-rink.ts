@@ -14,7 +14,7 @@ import { CONTACT_Z, defenderPosition, EDGES, rushCamera, rushX, zoneCenter } fro
 
 const DANGER = 0xff2b48, SAFE = 0x00f8a3, GOLD = 0xffc222
 
-function mark(symbol: 'dodge' | 'protect' | 'blocked') {
+function mark(symbol: 'dodge' | 'blocked' | 'target' | 'arrow') {
   return groundPlane(1.88, 1.88, paintTexture(192, 192, ctx => {
     ctx.fillStyle = '#021931'
     circle(ctx, 96, 96, 94)
@@ -25,8 +25,17 @@ function mark(symbol: 'dodge' | 'protect' | 'blocked') {
     ctx.stroke()
     ctx.lineJoin = ctx.lineCap = 'round'
     ctx.lineWidth = 15
-    ctx.stroke(new Path2D(symbol === 'blocked' ? 'M62 62L130 130M62 130L130 62'
-      : symbol === 'protect' ? 'M50 76H142L120 54M142 116H50L72 138' : 'M49 98L80 127L143 64'))
+    if (symbol === 'target') {
+      circle(ctx, 96, 96, 46)
+      ctx.stroke()
+      ctx.fillStyle = 'white'
+      circle(ctx, 96, 96, 19)
+      ctx.fill()
+    } else {
+      const path = symbol === 'blocked' ? 'M62 62L130 130M62 130L130 62'
+        : symbol === 'arrow' ? 'M46 96H145M102 53L145 96L102 139' : 'M49 98L80 127L143 64'
+      ctx.stroke(new Path2D(path))
+    }
   }), .027)
 }
 
@@ -52,7 +61,7 @@ function zone(lane: Lane, root: THREE.Group) {
   }), .018)
   ice.position.set(x, .018, -1.05)
   ice.renderOrder = 1
-  const icons = { dodge: mark('dodge'), blocked: mark('blocked'), protect: mark('protect') }
+  const icons = { dodge: mark('dodge'), blocked: mark('blocked'), target: mark('target'), arrow: mark('arrow') }
   for (const icon of Object.values(icons)) {
     icon.position.set(x, .027, -2.79)
     icon.renderOrder = 2
@@ -116,10 +125,9 @@ export class RushRink {
     const dt = run === this.last ? run.time - this.lastTime : 0
     const result = run.phase === 'result'
     const clear = result ? run.results.at(-1) : run.ready
-    const protect = run.kind === 'protect'
     const progress = result ? 1 : run.phaseMs / run.approachMs
     const strideRate = 1 + run.rampProgress
-    const x = run.tracked ? rushX(rawX) : zoneCenter(run.lane) + (protect && run.touches ? (run.touches % 2 ? .52 : -.52) : 0)
+    const x = run.tracked ? rushX(rawX) : zoneCenter(run.lane)
     const dx = x - this.puck.position.x
     const angle = Math.atan2(3.6 - x, 8.3) - Math.atan2(1, 1.04)
     this.puck.position.set(x, PUCK_HEIGHT * 1.1, 0)
@@ -141,20 +149,36 @@ export class RushRink {
     this.lastTime = run.time
     this.lastResults = run.results.length
 
+    const deke = run.deke && !clear ? run.deke : null
+    const visible = run.phase === 'attack' || result
     for (const { lane, ice, icons } of this.zones) {
-      const keep = protect && lane === run.origin
-      const danger = protect ? !keep : run.blocked(lane)
-      const color = danger ? DANGER : keep && !clear ? GOLD : SAFE
-      const visible = run.phase === 'attack' || result
-      ice.material.color.setHex(visible ? color : 0x168fc8)
-      ice.material.opacity = !visible ? .54 : lane === run.lane ? 1 : .77
-      icons.protect.visible = visible && keep && !clear
-      icons.blocked.visible = visible && danger
-      icons.dodge.visible = visible && !danger && (!keep || !!clear)
-      for (const icon of [icons.dodge, icons.protect, icons.blocked]) {
-        if (!icon.visible) continue
+      // The brighter gold zone is next. The unused zone stays neutral so
+      // crossing center between left and right doesn't look like a foul.
+      let color = 0x168fc8
+      let opacity = .54
+      let symbol: keyof typeof icons | null = null
+      if (deke) {
+        if (deke.pair.includes(lane)) {
+          const target = !deke.next || deke.next === lane
+          color = GOLD
+          opacity = target ? 1 : .56
+          symbol = target ? 'target' : 'arrow'
+          icons.arrow.rotation.z = lane === deke.pair[0] ? 0 : Math.PI
+        } else opacity = .27
+      } else if (visible) {
+        const danger = run.blocked(lane)
+        color = danger ? DANGER : SAFE
+        opacity = lane === run.lane ? 1 : .77
+        symbol = danger ? 'blocked' : 'dodge'
+      }
+      ice.material.color.setHex(color)
+      ice.material.opacity = opacity
+      for (const key in icons) icons[key as keyof typeof icons].visible = key === symbol
+      if (symbol) {
+        const icon = icons[symbol]
         icon.material.color.setHex(color)
-        icon.scale.setScalar(reduced || result ? 1 : 1 + .057 * Math.sin(run.time * .011))
+        const pulse = reduced || result ? 0 : Math.sin(run.time * .011)
+        icon.scale.setScalar(symbol === 'target' ? 1.26 + .11 * pulse : 1 + .057 * pulse)
       }
     }
 
@@ -171,16 +195,17 @@ export class RushRink {
         return
       }
       const pose = defenderPosition(threat, progress, run.time)
-      const fooled = protect && threat.lane !== run.origin
       const turn = threat.turn
       const sinceCut = turn ? run.time - turn.at - turn.ms : Infinity
-      const exit = result && !reduced ? THREE.MathUtils.smoothstep(Math.min(run.phaseMs, sinceCut), 0, 720) : 0
+      // Leave a few frames clear before the next pair appears, even in the shortest breaks.
+      const exitMs = Math.min(720, run.duration - 50)
+      const exit = result && !reduced ? THREE.MathUtils.smoothstep(Math.min(run.phaseMs, sinceCut), 0, exitMs) : 0
       const target = zoneCenter(threat.lane)
-      // Keep the stick in the same hand while cutting. After a fake, skate
-      // through the new lane instead of peeling back across the puck.
-      const side = Math.sign(protect ? zoneCenter(run.origin) : target) || Math.sign(threat.from)
+      // Keep the stick in the same hand through a turn. Skate past in the
+      // unused zone instead of peeling back across the puck.
+      const side = Math.sign(run.deke ? zoneCenter(run.origin) : target) || Math.sign(threat.from)
       const glide = clear ? exit : 0
-      const peel = fooled ? 0 : side * glide
+      const peel = turn ? 0 : side * glide
       if (animate && turn && sinceCut < 0 && run.time - dt >= turn.at) {
         this.effects.spray(pose.x, pose.z, pose.x - skater.root.position.x, 0)
       }
@@ -195,7 +220,7 @@ export class RushRink {
         path.position.set((pose.x + target) / 2, .015, (pose.z + CONTACT_Z) / 2)
         path.scale.y = length
         path.rotation.z = Math.atan2(target - pose.x, CONTACT_Z - pose.z)
-        path.material.color.setHex(protect && !fooled ? GOLD : DANGER)
+        path.material.color.setHex(deke ? GOLD : DANGER)
       }
     })
     if (animate) this.effects.update(dt, 0)

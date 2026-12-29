@@ -4,11 +4,11 @@ import { recentTrackingSample, TRACKED_MOVE_MS, TRACKING_CONFIDENCE_MIN } from '
 import {
   BASE_SCROLL_SPEED as BASE_SCROLL_SPEED_VALUE,
   GAME_OVER_ACTION_HOLD_MS as GAME_OVER_ACTION_HOLD_MS_VALUE,
+  GAME_OVER_CENTER_MS,
   LANE_TRANSITION_MS as LANE_TRANSITION_MS_VALUE,
   LANE_TRANSITION_SPEED as LANE_TRANSITION_SPEED_VALUE,
   LANE_X as LANE_X_VALUE,
   MAX_MULTIPLIER as MAX_MULTIPLIER_VALUE,
-  SILKY_MITTS_THRESHOLD_MS as SILKY_MITTS_THRESHOLD_MS_VALUE,
   SPEED_RAMP_RATE as SPEED_RAMP_RATE_VALUE,
   STREAK_FOR_MULTIPLIER as STREAK_FOR_MULTIPLIER_VALUE,
 } from './game-state-config'
@@ -24,9 +24,9 @@ import {
 } from './game-state-logic'
 import type { Coin, GameOverAction, Obstacle, RunState } from './game-state-types'
 import { resetCoin, resetObstacle } from './world-entities'
-import { PenaltySeries, type PenaltyEvent } from './penalty-series'
+import { PenaltySeries, type PenaltyEvent, type PenaltyMode } from './penalty-series'
 import { DefenderRush, type RushEvent } from './defender-rush'
-import { StickhandleRun, type StickhandleEvent } from './stickhandle-run'
+import { BLINK_MS, StickhandleRun, type StickhandleEvent } from './stickhandle-run'
 export type { Coin, GameOverAction, Obstacle, RunState } from './game-state-types'
 
 /**
@@ -77,6 +77,8 @@ export class GameState {
     return !this.trackingPause && this.confidence >= minimum && recentTrackingSample(this.lastInputTime, now)
   }
   trackingRecoveryText = ''
+  /** A run is in play and the phone does not see the ball. Nothing can hit the skater until it does. */
+  ballUnseen = false
   lastHitTime = -Infinity
 
   // Timing
@@ -88,7 +90,16 @@ export class GameState {
   score = 0
   lives = 3
   highScore = 0
+  /** The run that just ended beat the skater's own best. */
   isNewHighScore = false
+  /** It beat every saved player's best as well. */
+  isTopScore = false
+  /** The best run of the skater who is playing. Null for a guest. */
+  personalBest: number | null = null
+  /** A hold on the run's result screen chooses nothing until the ball has rested at center. */
+  gameOverCentered = false
+  private gameOverCenterAt: number | null = null
+  private gameOverUnseenAt: number | null = null
 
   // Speed (increases over time)
   speed = 1.0 // multiplier, starts at 1.0
@@ -100,13 +111,11 @@ export class GameState {
   stickhandlingFrequency = 0
   stickhandlingStreakStart = 0
   stickhandlingLastActiveTime = 0
-  silkyMittsAwarded = false
   pendingTouches = 0
   touchStreak = 0
   lastTouchTime = 0
   touchBaseline: number | null = null
   touchSimulation: { since: number; paid: number } | null = null
-  static readonly SILKY_MITTS_THRESHOLD_MS = SILKY_MITTS_THRESHOLD_MS_VALUE
 
   // Coin streaks & multiplier
   coinStreak = 0
@@ -114,10 +123,7 @@ export class GameState {
   static readonly STREAK_FOR_MULTIPLIER = STREAK_FOR_MULTIPLIER_VALUE
   static readonly MAX_MULTIPLIER = MAX_MULTIPLIER_VALUE
 
-  // Combo tracking
   lastCoinCollectTime = 0
-  comboText = ''
-  comboTextUntil = 0
 
   // Obstacles & coins (managed by spawner, rendered by renderer)
   obstacles: Obstacle[] = []
@@ -196,9 +202,9 @@ export class GameState {
     this.countdownEnd = now + 3000
   }
 
-  startPenalty(previousBest = 0, onEvent?: (name: PenaltyEvent) => void): void {
+  startPenalty(previousBest = 0, onEvent?: (name: PenaltyEvent) => void, mode: PenaltyMode = 'solo'): void {
     this.reset()
-    this.penalty = new PenaltySeries(previousBest, onEvent)
+    this.penalty = new PenaltySeries(previousBest, onEvent, mode)
     this.screen = 'penalty'
   }
 
@@ -228,7 +234,6 @@ export class GameState {
     this.stickhandlingFrequency = 0
     this.stickhandlingStreakStart = 0
     this.stickhandlingLastActiveTime = 0
-    this.silkyMittsAwarded = false
     this.touchSimulation = null
   }
 
@@ -305,11 +310,41 @@ export class GameState {
       lives: this.lives,
       score: this.score,
       highScore: this.highScore,
+      personalBest: this.personalBest,
     })
     this.lives = result.lives
     this.screen = result.screen
     this.highScore = result.highScore
     this.isNewHighScore = result.isNewHighScore
+    this.isTopScore = result.isTopScore
+    if (result.screen === 'game_over') this.loseGameOverCenter()
+  }
+
+  /**
+   * The lane a run ended in must never choose replay or menu, so the ball has
+   * to rest at center first. So does a ball that was lost and put back down.
+   * `lane` is null while the ball is not clearly seen.
+   */
+  trackGameOverCenter(lane: Lane | null): boolean {
+    if (lane === null) {
+      this.gameOverUnseenAt ??= this.now
+      if (this.now - this.gameOverUnseenAt > BLINK_MS) this.gameOverCentered = false
+      this.gameOverCenterAt = null
+      return this.gameOverCentered
+    }
+    this.gameOverUnseenAt = null
+    if (this.gameOverCentered) return true
+    if (lane !== 'center') this.gameOverCenterAt = null
+    else {
+      this.gameOverCenterAt ??= this.now
+      this.gameOverCentered = this.now - this.gameOverCenterAt >= GAME_OVER_CENTER_MS
+    }
+    return this.gameOverCentered
+  }
+
+  loseGameOverCenter(): void {
+    this.gameOverCentered = false
+    this.gameOverCenterAt = this.gameOverUnseenAt = null
   }
 
   resetWorldObjects(): void {

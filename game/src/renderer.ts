@@ -9,6 +9,7 @@ import { AvatarView } from './avatar-view'
 import { ParticleEffects } from './particle-effects'
 import { RinkView } from './rink-view'
 import { chaseCamera, SceneMotion } from './scene-motion'
+import { loadDuelHelmets } from './penalty-goalie'
 import { PenaltyRink } from './penalty-rink'
 import { RushRink } from './rush-rink'
 import { StickhandleRink } from './stickhandle-rink'
@@ -58,6 +59,7 @@ export class Renderer {
     this.particles = new ParticleEffects(this.runner)
     this.obstacleViews.loadAsset('zamboni', '/models/zamboni-original.glb', RINK_W * .19)
     this.obstacleViews.loadAsset('crack', '/models/broken-ice-original.glb', RINK_W * .24)
+    loadDuelHelmets()
   }
 
   render(state: GameState, dt: number): void {
@@ -97,7 +99,7 @@ export class Renderer {
     if (state.penalty) {
       this.penaltyRink ??= new PenaltyRink(this.scene)
       const goalMs = state.penalty.phase === 'result' && state.penalty.shot?.goal ? state.penalty.phaseMs : -1
-      this.rinkView.updateScroll(-8, state.penalty.time, reduced, true, goalMs)
+      this.rinkView.updateScroll(this.rinkView.centerIceScroll, state.penalty.time, reduced, true, goalMs)
       this.penaltyRink.update(state.penalty, this.camera, reduced)
       this.renderer.render(this.scene, this.camera)
       this.needsRedraw = false

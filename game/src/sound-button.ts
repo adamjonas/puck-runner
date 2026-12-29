@@ -19,7 +19,12 @@ onSoundChange(() => buttons.forEach(show))
 export function wireSoundButton(button: HTMLButtonElement): HTMLButtonElement {
   buttons.add(button)
   button.type = 'button'
-  button.onclick = () => setAudioMuted(!isAudioMuted())
+  button.onclick = event => {
+    setAudioMuted(!isAudioMuted())
+    // After a mouse or finger press the button would keep the keyboard, and
+    // Space would switch the sound again when it should start the game.
+    if (event.detail > 0) button.blur()
+  }
   show(button)
   return button
 }

@@ -1,46 +1,35 @@
 import type { CollisionResult } from './obstacles'
 import { collectCoins } from './coins'
-import type { GameEvent } from './combos'
-import { ComboDetector } from './combos'
 import { GameState } from './game-state'
 import { muteAudio, playSound } from './audio'
 import { recordRunResult } from './profiles'
 import {
   Announcer,
-  announceCombo,
   announceFirstCoin,
-  announceGameOver,
   announceLifeLost,
   announceMultiplier5x,
-  announceNewHighScore,
   announceSpeedMilestone,
 } from './announcer'
 import {
   resolveCoinCollectionEffects,
   resolveHitEffects,
   resolveSpeedAnnouncements,
-  resolveStickhandlingUpdate,
   resolveSurvivalScore,
   TOUCH_POINTS,
   type ScoringAnnouncement,
 } from './scoring-rules'
 
 export class RunScoringSystem {
-  private readonly comboDetector = new ComboDetector()
-
   constructor(
     private readonly state: GameState,
     private readonly announcer: Announcer,
   ) {}
 
   resetSession(): void {
-    this.comboDetector.reset()
     this.announcer.clear()
   }
 
   update(now: number, collisionResult: CollisionResult): void {
-    const events: GameEvent[] = []
-
     if (collisionResult === 'hit') {
       this.handleHit()
       if (this.state.screen === 'game_over') {
@@ -48,9 +37,8 @@ export class RunScoringSystem {
       }
     }
 
-    this.collectPlayingCoins(now, events)
-    this.updateComboAnnouncements(events)
-    this.updateStickhandlingScoring(now)
+    this.collectPlayingCoins()
+    this.payTouches(now)
     this.updateSurvivalScore(now)
     this.updateSpeedAnnouncements()
   }
@@ -59,7 +47,7 @@ export class RunScoringSystem {
     const resolution = resolveHitEffects({
       lives: this.state.lives,
       score: this.state.score,
-      highScore: this.state.highScore,
+      record: this.state.isNewHighScore,
       playerName: this.state.playerName,
     })
 
@@ -74,43 +62,34 @@ export class RunScoringSystem {
       muteAudio()
     }
     if (resolution.persistRunScore !== null) {
-      recordRunResult(this.state.playerName, { score: resolution.persistRunScore })
+      const saved = recordRunResult(this.state.playerName, { score: resolution.persistRunScore })
+      // Playing again from the result screen never passes the menu, so set the next run's target here.
+      if (saved) this.state.personalBest = saved.highScore
     }
 
     this.state.breakStreak()
   }
 
-  private collectPlayingCoins(now: number, events: GameEvent[]): void {
+  private collectPlayingCoins(): void {
     const collected = collectCoins(this.state)
     const resolution = resolveCoinCollectionEffects({
       collected,
       firstCoinAnnounced: this.state.run.firstCoinAnnounced,
       multiplier: this.state.multiplier,
       onFireAnnounced: this.state.run.onFireAnnounced,
-      lane: this.state.lane,
-      now,
     })
     if (resolution.sounds.length === 0) return
 
     for (const sound of resolution.sounds) {
       playSound(sound)
     }
-    events.push(...resolution.events)
     this.state.run.firstCoinAnnounced = resolution.firstCoinAnnounced
     this.state.run.onFireAnnounced = resolution.onFireAnnounced
     this.emitAnnouncements(resolution.announcements)
   }
 
-  private updateComboAnnouncements(events: GameEvent[]): void {
-    for (const event of events) {
-      const combo = this.comboDetector.check(this.state, event)
-      if (!combo) continue
-      playSound('combo')
-      announceCombo(this.announcer, combo)
-    }
-  }
-
-  private updateStickhandlingScoring(now: number): void {
+  /** One flat point for each touch inside the lane. Nothing else about stickhandling scores. */
+  private payTouches(now: number): void {
     if (this.state.screen !== 'playing') return
     const simulated = this.state.touchSimulation
     if (!this.state.trackerConnected && simulated !== null) {
@@ -126,26 +105,6 @@ export class RunScoringSystem {
       this.state.touchStreak += this.state.pendingTouches
       this.state.lastTouchTime = now
       this.state.pendingTouches = 0
-    }
-
-    const resolution = resolveStickhandlingUpdate({
-      screen: this.state.screen,
-      stickhandlingActive: this.state.stickhandlingActive,
-      stickhandlingStreakStart: this.state.stickhandlingStreakStart,
-      silkyMittsAwarded: this.state.silkyMittsAwarded,
-      now,
-    })
-
-    if (resolution.scoreDelta > 0) {
-      this.state.addScore(resolution.scoreDelta)
-    }
-    this.state.silkyMittsAwarded = resolution.silkyMittsAwarded
-    if (resolution.comboText !== null && resolution.comboTextUntil !== null) {
-      this.state.comboText = resolution.comboText
-      this.state.comboTextUntil = resolution.comboTextUntil
-    }
-    if (resolution.sound) {
-      playSound(resolution.sound)
     }
   }
 
@@ -180,12 +139,6 @@ export class RunScoringSystem {
           break
         case 'life_lost':
           announceLifeLost(this.announcer)
-          break
-        case 'game_over':
-          announceGameOver(this.announcer)
-          break
-        case 'new_high_score':
-          announceNewHighScore(this.announcer)
           break
         case 'speed_milestone':
           announceSpeedMilestone(this.announcer)

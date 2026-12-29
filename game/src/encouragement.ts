@@ -32,7 +32,7 @@ const SKATERS: Record<string, Lines> = {
       'Cora skates hard from the first stride to the last',
     ],
     penalty: [
-      'Wait for the goalie to lean, Cora, then shoot',
+      'Wait for the goalie to lean, Cora, then cut across',
       'The goalie is nervous. Cora is not',
       'Cora shoots, Cora scores, Cora thanks her mommy',
     ],
@@ -60,7 +60,7 @@ const SKATERS: Record<string, Lines> = {
     ],
     penalty: [
       'Colby car drives right at the goalie',
-      'Wait for the goalie to lean, Colby, then shoot',
+      'Wait for the goalie to lean, Colby, then cut across',
       'Colby shoots, Colby scores, Colby car honks the horn',
     ],
     rush: ['Colby car can slip past any defender!'],
@@ -89,8 +89,8 @@ const SKATERS: Record<string, Lines> = {
     ],
     penalty: [
       'Caleb already cracked the goalie’s code',
-      'Read the goalie like the wind, Caleb, then fire',
-      'Wait for the goalie to lean, Caleb, then shoot',
+      'Read the goalie like the wind, Caleb, then fly by',
+      'Wait for the goalie to lean, Caleb, then cut across',
     ],
     rush: ['Sail right past the defenders, Caleb!'],
     stickhandle: [
@@ -114,7 +114,7 @@ const ANYONE: Lines = {
     'Every coin on the ice belongs to {name}',
   ],
   penalty: [
-    'Wait for the goalie to lean, {name}, then shoot',
+    'Wait for the goalie to lean, {name}, then cut across',
     'The goalie is nervous. {name} is not',
   ],
   rush: ['Keep them guessing, {name}. Find the gap!'],
@@ -130,7 +130,9 @@ type Player = Pick<PlayerProfile, 'name'> | null
 export function encouragementsFor(player: Player, mode: CheerMode): string[] {
   const name = player?.name.trim()
   if (!name) return []
-  const lines = SKATERS[name.toLowerCase()] ?? ANYONE
+  const key = name.toLowerCase()
+  // A player may be called constructor.
+  const lines = Object.hasOwn(SKATERS, key) ? SKATERS[key] : ANYONE
   return [...lines.any, ...lines[mode]].map(line => line.replaceAll('{name}', name))
 }
 

@@ -60,19 +60,22 @@ describe('game-state-logic', () => {
     expect(complete.resolvedAction).toBe('replay')
   })
 
-  it('resolves life loss and high score transitions', () => {
-    expect(resolveLifeLost({ lives: 3, score: 100, highScore: 90 })).toEqual({
-      lives: 2,
-      screen: 'playing',
-      highScore: 90,
-      isNewHighScore: false,
+  it('resolves life loss, a skater’s own best and the top of the board', () => {
+    expect(resolveLifeLost({ lives: 3, score: 100, highScore: 90, personalBest: 90 })).toEqual({
+      lives: 2, screen: 'playing', highScore: 90, isNewHighScore: false, isTopScore: false,
     })
-
-    expect(resolveLifeLost({ lives: 1, score: 100, highScore: 90 })).toEqual({
-      lives: 0,
-      screen: 'game_over',
-      highScore: 100,
-      isNewHighScore: true,
+    // Colby holds the board at 1000. Cora beats her own 250.
+    expect(resolveLifeLost({ lives: 1, score: 300, highScore: 1000, personalBest: 250 })).toEqual({
+      lives: 0, screen: 'game_over', highScore: 1000, isNewHighScore: true, isTopScore: false,
+    })
+    expect(resolveLifeLost({ lives: 1, score: 1200, highScore: 1000, personalBest: 250 })).toEqual({
+      lives: 0, screen: 'game_over', highScore: 1200, isNewHighScore: true, isTopScore: true,
+    })
+    // Equalling a best is not beating it.
+    expect(resolveLifeLost({ lives: 1, score: 250, highScore: 1000, personalBest: 250 }).isNewHighScore).toBe(false)
+    // A guest has no best to beat and no place on the board.
+    expect(resolveLifeLost({ lives: 1, score: 5000, highScore: 1000, personalBest: null })).toEqual({
+      lives: 0, screen: 'game_over', highScore: 1000, isNewHighScore: false, isTopScore: false,
     })
   })
 })

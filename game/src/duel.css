@@ -1,0 +1,158 @@
+/* The score stays in home / away order when the puck changes hands. */
+.duel-colby { --club: var(--cyan); --jersey: #026eaf; }
+.duel-cora { --club: #7cffa2; --jersey: #067e47; }
+.duel-board {
+  position: absolute; top: 2.7vh; left: 50%; translate: -50% 0;
+  display: grid; grid-template-columns: 1fr auto 1fr; width: min(39em, 80vw);
+  filter: drop-shadow(0 .24em .45em #001431ab); animation: enter .3s ease-out;
+}
+.duel-wing, .duel-period {
+  position: relative; display: flex; align-items: center; justify-content: space-between;
+  isolation: isolate; padding: .46em 1.15em .62em;
+}
+.duel-wing::before, .duel-period::before {
+  content: ''; position: absolute; z-index: -1; inset: 0; transform: skew(-8deg);
+  border: 1px solid #86bada8c; border-bottom: .18em solid var(--club);
+  background: var(--ps-ink);
+}
+.duel-wing.shooting::before {
+  background: linear-gradient(115deg, var(--jersey), #062342 86%); border-color: var(--club);
+}
+.duel-wing.duel-cora { flex-direction: row-reverse; }
+.duel-team { display: grid; gap: .36em; }
+.duel-team > div:first-child { display: flex; align-items: center; gap: .56em; }
+.duel-wing.duel-cora .duel-team > div:first-child { flex-direction: row-reverse; }
+.duel-wing b, .duel-wing strong, .duel-period b, .duel-results b, .duel-results strong {
+  font: italic 800 1.45em/1 var(--display); text-transform: uppercase;
+  text-shadow: 0 .055em #02142d; font-variant-numeric: tabular-nums;
+}
+.duel-wing small, .duel-period small {
+  color: var(--club); text-transform: uppercase; font-size: .66em; letter-spacing: .08em;
+}
+.duel-wing.shooting small { background: var(--club); color: var(--ink); padding: .1em .44em .16em; border-radius: .18em; }
+.duel-wing strong { font-size: 3em; }
+.duel-period { --club: var(--gold); flex-direction: column; justify-content: center; gap: .25em; width: 6.75em; padding-inline: .45em; text-align: center; }
+.duel-period::before { background: #04132a; border-inline-color: transparent; }
+.duel-period b { font-size: 1.48em; white-space: nowrap; }
+.duel-marks { display: flex; justify-content: space-between; gap: .34em; }
+.duel-marks i {
+  width: 1.28em; height: .86em; transform: skewX(-8deg); border-radius: .1em;
+  display: grid; place-items: center; border: 1px solid #81a5c1; background: #03132c;
+}
+.duel-marks .icon { width: .75em; height: .75em; color: #052039; stroke-width: 4; }
+.duel-marks .in { background: var(--mint); border-color: var(--mint); }
+.duel-marks .out { background: #ff795f; border-color: #ff795f; }
+.duel-marks .current { border: .13em solid white; box-shadow: 0 0 .4em var(--club); }
+.duel-marks .overtime { border-color: var(--gold); box-shadow: 0 .12em var(--gold); }
+.duel-marks.extended { gap: .14em; width: 8.7em; }
+.duel-marks.extended i { flex: 1; min-width: 0; }
+.duel-marks.extended .icon { width: min(.75em, 100%); }
+.is-duel .ps-clock { top: calc(2.7vh + 5.5em); }
+.is-duel .ps-bar { z-index: 1; pointer-events: none; }
+.is-duel .ps-verdict strong { font-size: 4.1em; }
+.is-duel .ps-verdict span { font-size: 1.16em; padding: .32em 1em .44em; }
+.ps-message.handoff::before { border-bottom-color: #7b9ab0; }
+.ps-message.handoff::after {
+  content: ''; position: absolute; inset: auto .14em 0 -.1em; height: .2em;
+  transform: scaleX(var(--hold)); transform-origin: left; background: var(--mint);
+  box-shadow: 0 0 .42em #42ffbe9c;
+}
+
+/* One handoff cue, always in the same place. It leaves as soon as the approach starts. */
+.duel-turn {
+  position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(180deg, transparent 12%, #00122f80 42%, transparent 72%);
+}
+.duel-banner {
+  position: absolute; top: 28%; left: 50%; translate: -50% 0; isolation: isolate;
+  font-size: min(8.1vw, 13vh); width: 9.45em; min-height: 2.12em;
+  display: grid; align-items: center; padding: .13em .52em .18em 2.58em;
+  filter: drop-shadow(0 .09em .14em #001029b3);
+  animation: shooter-in .32s cubic-bezier(.17,.79,.25,1.09) both;
+}
+.duel-banner::before, .duel-banner::after {
+  content: ''; position: absolute; z-index: -1; inset: 0; transform: skewX(-10deg);
+}
+.duel-banner::before {
+  border-top: .026em solid var(--club); border-bottom: .062em solid var(--club);
+  background:
+    linear-gradient(90deg, transparent 93%, #fff1 93% 94.2%, transparent 94.2% 95%, #fff2 95% 97%, transparent 97%),
+    linear-gradient(90deg, var(--jersey) 20%, var(--club) 20% 20.6%, transparent 20.6%),
+    linear-gradient(115deg, var(--jersey), #04142f 42%, #051b36 80%, var(--jersey));
+}
+.duel-banner::after {
+  left: auto; width: .07em; background: var(--club);
+  box-shadow: .13em 0 var(--club), .24em 0 color-mix(in srgb, var(--club) 50%, transparent);
+}
+.duel-portrait {
+  position: absolute; bottom: .06em; left: .08em; width: 2.6em; height: 2.58em;
+  overflow: hidden;
+}
+.duel-portrait img {
+  position: absolute; left: 50%; top: 0; translate: -54% 0; height: 145%; width: auto;
+  filter: drop-shadow(.035em .04em .08em #041124b3);
+}
+.duel-cora .duel-portrait img { height: 211%; translate: -61% 0; }
+.duel-caption { text-align: center; }
+.duel-caption strong {
+  display: block; white-space: nowrap; font: italic 800 1.15em/1 var(--display);
+  text-transform: uppercase; text-shadow: 0 .045em #00274c, 0 .07em .11em #0008;
+}
+.duel-caption b { font-weight: inherit; color: var(--club); }
+.duel-caption .cheer-line {
+  margin-top: .38em; max-width: none; padding: 0; color: var(--frost);
+  background: none; font-size: max(11px, .205em);
+}
+@keyframes shooter-in {
+  from { opacity: 0; transform: translateX(-8%); }
+  to { opacity: 1; transform: translateX(0); }
+}
+@media (max-aspect-ratio: 4/5) {
+  .duel-banner { top: 51%; translate: -50% -50%; font-size: 9.4vw; min-height: 2.8em; padding-inline: .34em; }
+  .duel-banner::before { background: linear-gradient(120deg, var(--jersey), #04142f 48%, #052443); }
+  .duel-portrait { left: 50%; translate: -50% 0; bottom: 100%; height: min(4.4em, 20vh); width: 5em; }
+  .duel-caption strong { font-size: 1.5em; }
+  .duel-caption .cheer-line { font-size: max(12px, .34em); margin-top: .12em; }
+}
+.duel-results { display: grid; gap: .6em; margin: 1.36em 0 1em; text-align: left; }
+.duel-results > div {
+  display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 1em;
+  padding: .44em 1.14em; background: linear-gradient(96deg, var(--jersey), #031630f7 55%);
+  border-left: .3em solid var(--club); border-radius: .22em;
+}
+.duel-results b { font-size: 1.75em; }
+.duel-results strong { font-size: 2.2em; }
+.duel-results .winner { outline: .1em solid var(--gold); }
+.duel-results .winner strong { color: var(--gold); }
+.is-duel .ps-final {
+  background: linear-gradient(105deg, #021127fa 12%, #021127be 42%, #02112724 78%),
+    radial-gradient(ellipse at 74% 38%, #47dfff59, #021127a3 67%),
+    url('/art/stands.webp') center / cover no-repeat, var(--ink);
+}
+.is-duel .ps-final h2 { font-size: min(4.4em, 8.3vw); }
+@media (max-aspect-ratio: 6/5) {
+  .duel-board { width: 80vw; font-size: 2.05vw; }
+  .is-duel .ps-clock { top: calc(2.7vh + 11vw); }
+}
+@media (max-aspect-ratio: 1/1) {
+  .penalty.is-duel:not([hidden]) ~ .sound-corner { inset: 2.7vh 3vw auto auto; }
+  .duel-board { top: max(64px, 9.5vh); width: 94vw; font-size: min(2.55vw, 2.1vh); }
+  .is-duel .ps-clock { top: calc(max(64px, 9.5vh) + min(13vw, 10vh)); }
+  .is-duel .ps-verdict strong { font-size: 10vw; }
+  .is-duel .ps-final {
+    background: linear-gradient(0deg, #021127 32%, #021127e6 53%, #01193922 97%),
+      url('/art/stands.webp') center top / auto 60% no-repeat, var(--ink);
+  }
+  .is-duel .ps-final h2 { font-size: 3.75em; }
+}
+@media (max-width: 690px) and (orientation: landscape) {
+  .duel-board { font-size: 1.85vw; width: 76vw; }
+  .is-duel .ps-clock { top: calc(2.7vh + 8.5vw); }
+}
+@media (max-height: 515px) and (orientation: landscape) {
+  .duel-board { font-size: min(1.85vw, 3vh); }
+  .is-duel .ps-clock { top: 16vh; }
+  .duel-results { margin: .85em 0; }
+  .is-duel .ps-final h2 { font-size: 3.4em; }
+  .is-duel .ps-recenter { width: fit-content; margin-inline: auto; }
+}

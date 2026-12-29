@@ -1,11 +1,12 @@
 import type { Lane } from '@shared/protocol'
 import type { GameState } from './game-state'
+import type { PenaltyMode } from './penalty-series'
 import { shouldSuppressGlobalKeydown } from './dom-utils'
 
 interface KeyboardInputOptions {
   onLatencyExportRequested?: () => void
   onStartRequested?: (now: number) => void
-  onPenaltyRequested?: () => void
+  onPenaltyRequested: (mode: PenaltyMode) => void
   onRushRequested?: () => void
   onStickhandleRequested?: () => void
   onMenuRequested?: () => void
@@ -17,7 +18,7 @@ export class KeyboardInput {
 
   constructor(
     private readonly state: GameState,
-    private readonly options: KeyboardInputOptions = {},
+    private readonly options: KeyboardInputOptions,
   ) {}
 
   setup(): void {
@@ -33,7 +34,8 @@ export class KeyboardInput {
         return
       }
 
-      if (['game_over', 'paused', 'tutorial', 'calibrating', 'penalty', 'stickhandle', 'rush'].includes(this.state.screen)) {
+      // Escape leaves every screen but the menu itself, a run in play and its countdown included.
+      if (this.state.screen !== 'title') {
         if (e.key === 'Escape' || (this.state.screen === 'game_over' && e.key.toLowerCase() === 'm')) {
           e.preventDefault()
           if (this.options.onMenuRequested) {
@@ -50,15 +52,14 @@ export class KeyboardInput {
         if (e.ctrlKey || e.metaKey || e.altKey) return
         const run = this.state.rush
         const key = e.key.toLowerCase()
-        if (!['arrowleft', 'arrowright', 'a', 'd', 's', 'r', ' ', 'enter'].includes(key)) return
+        if (!['arrowleft', 'arrowright', 'a', 'd', 'r', ' ', 'enter'].includes(key)) return
         e.preventDefault()
         if (e.repeat) return
         if (!run || (run.phase === 'complete' && (key === ' ' || key === 'enter'))) {
           this.reset()
           if (this.options.onRushRequested) this.options.onRushRequested()
           else this.state.startRush()
-        } else if (key === 's') run.handle()
-        else if (key === 'arrowleft' || key === 'a') run.move(run.lane === 'right' ? 'center' : 'left')
+        } else if (key === 'arrowleft' || key === 'a') run.move(run.lane === 'right' ? 'center' : 'left')
         else if (key === 'arrowright' || key === 'd') run.move(run.lane === 'left' ? 'center' : 'right')
         return
       }
@@ -76,9 +77,9 @@ export class KeyboardInput {
         return
       }
 
-      if (this.state.screen === 'title' && e.key.toLowerCase() === 'p' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      if (this.state.screen === 'title' && ['p', 'v'].includes(e.key.toLowerCase()) && !e.ctrlKey && !e.metaKey && !e.altKey) {
         e.preventDefault()
-        if (!e.repeat) this.startPenalty()
+        if (!e.repeat) this.startPenalty(e.key.toLowerCase() === 'v' ? 'duel' : 'solo')
         return
       }
 
@@ -92,7 +93,7 @@ export class KeyboardInput {
         if (key === 'arrowleft' || key === 'a') series.cut(-1)
         else if (key === 'arrowright' || key === 'd') series.cut(1)
         else if (series.phase === 'complete') {
-          if (key !== 'arrowdown') this.startPenalty()
+          if (key !== 'arrowdown') this.startPenalty(series.mode)
         } else series.shoot()
         return
       }
@@ -157,10 +158,9 @@ export class KeyboardInput {
     this.keyboardLane = 'center'
   }
 
-  private startPenalty(): void {
+  private startPenalty(mode: PenaltyMode): void {
     this.reset()
-    if (this.options.onPenaltyRequested) this.options.onPenaltyRequested()
-    else this.state.startPenalty()
+    this.options.onPenaltyRequested(mode)
   }
 
   destroy(): void {

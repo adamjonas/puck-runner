@@ -1,4 +1,5 @@
 import { icon } from './icons'
+import { DUEL_ART } from './duel-art'
 import { wireSoundButton } from './sound-button'
 import { RUSH_WAVES } from './defender-rush'
 import { PENALTY_SHOTS } from './penalty-series'
@@ -20,13 +21,13 @@ interface Feature {
 const FEATURES: Record<string, Feature> = {
   cora: {
     theme: 'lightning',
-    hero: '/players/cora.png',
+    hero: DUEL_ART.Cora.src,
     accolade: 'Hardest worker on the ice',
     cheer: 'First one on, last one off. Nobody outworks number 15.',
   },
   colby: {
     theme: 'zamboni',
-    hero: '/players/colby.webp',
+    hero: DUEL_ART.Colby.src,
     accolade: 'Colby car goes side to side',
     cheer: 'Nobody clears the ice like the Zamboni Car.',
   },
@@ -43,6 +44,22 @@ const DEFAULT_FEATURE: Feature = {
   cheer: 'Fresh ice, full speed. Go get it.',
 }
 
+// A player may be called constructor.
+function featureOf(profile: PlayerProfile): Feature {
+  const key = profile.name.toLowerCase()
+  return Object.hasOwn(FEATURES, key) ? FEATURES[key] : DEFAULT_FEATURE
+}
+
+export interface PlayerPicture { src: string; cutout: boolean; theme: Theme }
+
+/** The picture on a skater's page: a cutout or photo of their own, or else their avatar. A guest has none. */
+export function playerPicture(profile: PlayerProfile | null): PlayerPicture | null {
+  if (!profile) return null
+  const { theme, hero, photo } = featureOf(profile)
+  const src = hero ?? photo ?? profile.avatar
+  return src ? { src, cutout: !!hero, theme } : null
+}
+
 export interface PlayerStat { label: string; value: string; empty: boolean }
 export interface PlayerPage extends Feature { stats: PlayerStat[]; target: string }
 
@@ -52,10 +69,8 @@ export function nextTarget(best: number): number {
   return (Math.floor(best / step) + 1) * step
 }
 
-const titleCase = (text: string) => text.toLowerCase().replace(/\b[a-z]/g, letter => letter.toUpperCase())
-
 export function describePlayer(profile: PlayerProfile): PlayerPage {
-  const feature = FEATURES[profile.name.toLowerCase()] ?? DEFAULT_FEATURE
+  const feature = featureOf(profile)
   const stat = (label: string, value: string | null, invitation: string): PlayerStat =>
     ({ label, value: value ?? invitation, empty: value === null })
   const best = profile.highScore
@@ -65,7 +80,6 @@ export function describePlayer(profile: PlayerProfile): PlayerPage {
     stats: [
       stat('High score', best.toLocaleString('en-US'), ''),
       stat('Runs played', profile.gamesPlayed.toLocaleString('en-US'), ''),
-      stat('Best combo', profile.bestCombo ? titleCase(profile.bestCombo) : null, 'Land your first combo'),
       stat('Penalty shot', profile.penaltyBest === undefined ? null
         : profile.penaltyBest + ' of ' + PENALTY_SHOTS + ' goals', 'Take your first five shots'),
       stat('Stickhandle', profile.stickhandleBest === undefined ? null

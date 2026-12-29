@@ -7,6 +7,7 @@
 
 import { TrackingDrillView } from './tracking-drill-view'
 import { PenaltyOverlay } from './penalty-overlay'
+import type { PenaltyMode } from './penalty-series'
 import { RushOverlay } from './rush-overlay'
 import { StickhandleOverlay } from './stickhandle-overlay'
 import { GameState } from './game-state'
@@ -21,7 +22,7 @@ import { wireSoundButton } from './sound-button'
 interface OverlayControllerOptions {
   onReplay?: () => void
   onMenu?: () => void
-  onPenalty?: () => void
+  onPenalty?: (mode: PenaltyMode) => void
   onRush?: () => void
   onStickhandle?: () => void
   onTrackingCheck?: () => void

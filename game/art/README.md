@@ -21,10 +21,10 @@ The [wordmark](../src/wordmark.svg), [favicon](../public/favicon.svg) and [inter
 
 Hover over a mode or use Tab to see its illustration. The menu animates the lettering, puck, lights and ice chips separately. Three.js draws the [arena](../src/rink-view.ts), [puck](../src/avatar-view.ts), [trails](../src/puck-trail.ts) and [particles](../src/particle-effects.ts) in real time. The resurfacer and cracked ice use the existing [3D models](../public/models/). **Reduced effects** in the game settings disables decorative animation and camera movement while keeping the playfield in motion.
 
-The [penalty rink](../src/penalty-rink.ts) features an articulated [goalie](../src/penalty-goalie.ts) and a [goal](../src/hockey-goal.ts) built from 3D geometry. The shooting guide, [flight trail](../src/shot-trail.ts), save and net deformation follow the same [shot simulation](../src/penalty-series.ts).
+The [penalty rink](../src/penalty-rink.ts) features an articulated [goalie](../src/penalty-goalie.ts) and a [goal](../src/hockey-goal.ts) built from 3D geometry. The [camera](../src/penalty-motion.ts) follows the puck from [center ice](./penalty-center.webp) to the [shooting position](./penalty-preview.webp) on the shot clock, then glides to a stop. The shooting guide, [flight trail](../src/shot-trail.ts), save and net deformation follow the same [shot simulation](../src/penalty-series.ts).
 
 The [Stickhandle targets](../src/stickhandle-rink.ts) use the lane boundaries from the tracker. Quick turns leave a short [streak](../src/cut-wake.ts) and spray ice behind the puck. These effects follow the current puck position without changing the input.
 
-In [Defender Rush](../src/rush-rink.ts), articulated [skaters](../src/rush-defender.ts) approach from both sides. Hold the puck in the [gold zone](./rush-protect.webp) while the phone counts reversals. On the last reversal, the [defender cuts into another zone](./rush-fake.webp) and the arrows follow the new target.
+In [Defender Rush](../src/rush-rink.ts), articulated [skaters](../src/rush-defender.ts) approach from both sides. Red zones and arrows show where each defender is headed, and open zones are green. On [stickhandling waves](./rush-pair.webp) the gold bullseye switches sides after the first crossing. The return sends the defender into the unused zone.
 
 [Barlow](../public/fonts/Barlow-LICENSE.txt) and [Barlow Condensed](../public/fonts/BarlowCondensed-LICENSE.txt) are bundled through Fontsource under the SIL Open Font License.

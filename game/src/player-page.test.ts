@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest'
 import type { PlayerProfile } from './profiles'
-import { describePlayer, nextTarget, PlayerPageView } from './player-page'
+import { describePlayer, nextTarget, playerPicture, PlayerPageView } from './player-page'
 
 const profile = (over: Partial<PlayerProfile> = {}): PlayerProfile => ({
-  name: 'Cora', jerseyNumber: 15, highScore: 0, gamesPlayed: 0, bestCombo: '', tutorialComplete: false, ...over,
+  name: 'Cora', jerseyNumber: 15, highScore: 0, gamesPlayed: 0, tutorialComplete: false, ...over,
 })
 const el = <T extends HTMLElement = HTMLElement>(selector: string) => document.querySelector<T>(selector)!
 
@@ -81,7 +81,7 @@ it('shows Caleb with the chicken on his page, and his number', async () => {
 
 it('invites a first run when nothing has been played', () => {
   const page = describePlayer(profile())
-  expect(page.stats.map(stat => stat.label)).toEqual(['High score', 'Runs played', 'Best combo', 'Penalty shot', 'Stickhandle', 'Defender Rush'])
+  expect(page.stats.map(stat => stat.label)).toEqual(['High score', 'Runs played', 'Penalty shot', 'Stickhandle', 'Defender Rush'])
   expect(page.stats[0].value).toBe('0')
   expect(page.stats.slice(2).every(stat => stat.empty)).toBe(true)
   expect(page.target).toBe('Put your first score on the board.')
@@ -89,9 +89,9 @@ it('invites a first run when nothing has been played', () => {
 
 it('formats saved stats and the gap to the next target', () => {
   const page = describePlayer(profile({
-    highScore: 1250, gamesPlayed: 14, bestCombo: 'THE GRETZKY', penaltyBest: 4, stickhandleBest: 84, rushBest: 11,
+    highScore: 1250, gamesPlayed: 14, penaltyBest: 4, stickhandleBest: 84, rushBest: 11,
   }))
-  expect(page.stats.map(stat => stat.value)).toEqual(['1,250', '14', 'The Gretzky', '4 of 5 goals', '84 crossings', '11 of 12 waves'])
+  expect(page.stats.map(stat => stat.value)).toEqual(['1,250', '14', '4 of 5 goals', '84 crossings', '11 of 15 waves'])
   expect(page.stats.some(stat => stat.empty)).toBe(false)
   expect(page.target).toBe('Next target: 1,500. That is 250 more than your best.')
 })
@@ -194,4 +194,13 @@ it('opens from the title screen for the selected skater and starts their run', a
   expect(rush).toHaveBeenCalledOnce()
   expect(el<HTMLDialogElement>('.player-page').open).toBe(false)
   vi.unstubAllGlobals()
+})
+
+it('gives a player called constructor or toString the same page as any other new player', () => {
+  const page = describePlayer(profile({ name: 'Maya', jerseyNumber: undefined }))
+  for (const name of ['constructor', 'toString', '__proto__']) {
+    expect(describePlayer(profile({ name, jerseyNumber: undefined }))).toEqual(page)
+    expect(playerPicture(profile({ name, jerseyNumber: undefined, avatar: '/avatars/maya.jpg' })))
+      .toEqual(playerPicture(profile({ name: 'Maya', jerseyNumber: undefined, avatar: '/avatars/maya.jpg' })))
+  }
 })

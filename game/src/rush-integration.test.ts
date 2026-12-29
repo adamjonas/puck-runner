@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { Lane } from '@shared/protocol'
+import { RUSH_WAVES, ZONES } from './defender-rush'
 import { GameRuntime } from './game-runtime'
 import { GameState } from './game-state'
 import { InputManager } from './input'
@@ -22,74 +23,122 @@ afterEach(() => input.destroy())
 function press(key: string, repeat = false) {
   window.dispatchEvent(new KeyboardEvent('keydown', { key, repeat }))
 }
-function send(now: number, lane: Lane, touches: number, confidence = .9) {
+/** One frame from the phone. A build that counts in-lane touches also sends `touches`. */
+function send(now: number, lane: Lane, confidence = .9, touches?: number) {
   input['handleTrackingInput']({
     type: 'input', ts: now, playerView: true, lane, confidence, deke: true,
     raw: { x: lane === 'left' ? .2 : lane === 'center' ? .5 : .8, y: .3 },
-    stickhandling: { active: false, frequency: 0, amplitude: 0, cooldown: false, touches },
+    stickhandling: { active: false, frequency: 0, amplitude: 0, cooldown: false, ...(touches === undefined ? {} : { touches }) },
   }, now)
 }
 
-it('uses the phone lane and reversal totals without changing runner scoring and freezes during loss', () => {
-  send(10, 'left', 40)
+it.each([
+  ['sends no touch count', undefined],
+  ['counts touches', 500],
+])('plays every wave by zone alone with a phone build that %s', (_, touches) => {
+  let now = 10
+  send(now, 'center', .9, touches)
   press('r')
   const run = state.rush!
   expect(state.screen).toBe('rush')
-  send(50, 'left', 41)
+  for (let frame = 0; frame < 4000 && run.phase !== 'complete'; frame++) {
+    now += 20
+    const open = ZONES.find(lane => !run.blocked(lane))
+    const target = run.deke ? run.deke.next ?? run.deke.pair[0] : open
+    send(now, run.phase === 'attack' && target ? target : run.lane, .9, touches === undefined ? undefined : touches + frame)
+    runtime.update(now, 20)
+    expect(state.screen).toBe('rush')
+  }
+  expect(run.phase).toBe('complete')
+  expect(run.score).toBe(RUSH_WAVES)
+  expect([state.score, state.pendingTouches]).toEqual([0, 0])
+  expect(scoring.update).not.toHaveBeenCalled()
+})
+
+it('ignores touch totals, single-frame flicker, key presses and weak readings during a tracked deke', () => {
+  send(10, 'left')
+  press('r')
+  const run = state.rush!
+  send(20, 'left')
+  for (let i = 0; i < 3; i++) run.update(run.duration)
+  for (let i = 0; i < 10; i++) send(40 + i * 20, 'left', .9, i)
+  press('ArrowRight')
+  press('s')
+  send(240, 'right', .1)
+  send(260, 'right')
+  send(280, 'center')
+  expect(run.deke!.crossings).toBe(0)
+  send(300, 'right')
+  send(340, 'right')
+  expect(run.deke!.crossings).toBe(1)
+  send(600, 'left')
+  send(640, 'left')
+  expect(run.ready).toBe(false)
+  send(680, 'right')
+  send(720, 'right')
+  expect(run.ready).toBe(true)
+})
+
+it('follows the phone’s zone, not the keyboard, and freezes while the ball is lost', () => {
+  send(10, 'left')
+  press('r')
+  const run = state.rush!
+  send(50, 'left')
   runtime.update(50, 3000)
   expect(run.origin).toBe('left')
   press('ArrowRight')
+  press('s')
   expect(run.lane).toBe('left')
-  send(100, 'center', 41)
+  expect(run.ready).toBe(false)
+  send(100, 'center')
   expect(run.ready).toBe(true)
-  for (let i = 0; i < 4; i++) runtime.update(100, run.duration)
-  expect(run.kind).toBe('protect')
-  send(130, 'center', 90)
-  send(145, 'center', 91)
-  expect(run.touches).toBe(1)
-  send(150, 'right', 92, 0)
+  runtime.update(100, 500)
+  expect([run.phase, run.phaseMs]).toEqual(['attack', 500])
+
+  send(150, 'right', 0)
   runtime.update(150, 100)
-  expect(run.phaseMs).toBe(0)
+  expect(run.phaseMs).toBe(500)
   runtime.update(1160, 1000)
   expect(state.screen).toBe('paused')
-  for (let now = 1180; now < 4100; now += 20) {
-    send(now, 'center', 143)
+  expect(run.phaseMs).toBe(500)
+  let resumedAt: number | null = null
+  for (let now = 1180; now < 9000 && !run.results.length; now += 20) {
+    send(now, 'center')
     runtime.update(now, 20)
+    if (state.screen === 'rush') resumedAt ??= run.phaseMs
   }
   expect(state.screen).toBe('rush')
-  expect(run.touches).toBe(1)
-  send(4100, 'center', 144)
-  expect(run.ready).toBe(true)
-  expect(run.blocked('center')).toBe(false)
-  runtime.update(4100, 80)
-  const inTurn = run.time
-  send(4120, 'right', 145, 0)
-  runtime.update(4130, 30)
-  expect(run.time).toBe(inTurn)
-  expect(run.ready).toBe(true)
-  send(4150, 'center', 144)
-  runtime.update(4150, 20)
-  expect(run.time).toBe(inTurn + 20)
-  expect([state.score, state.pendingTouches]).toEqual([0, 0])
-  expect(scoring.update).not.toHaveBeenCalled()
+  expect(run.lane).toBe('center')
+  // The wave picked up where it froze and the dodge still counted.
+  expect(resumedAt).toBeGreaterThanOrEqual(500)
+  expect(resumedAt).toBeLessThanOrEqual(520)
+  expect(run.results).toEqual([true])
+
   press('Escape')
   expect(state.screen).toBe('title')
   expect(state.rush).toBeNull()
 })
 
-it('supports keyboard practice with one simulated reversal per press, replay and exit', () => {
+it('supports keyboard practice with the arrow keys alone, replay and exit', () => {
   press('R')
   const run = state.rush!
   runtime.update(4000, 3000)
   press('ArrowRight')
   expect(run.ready).toBe(true)
-  for (let i = 0; i < 4; i++) run.update(run.duration)
+  for (let i = 0; i < 2; i++) run.update(run.duration)
+  expect([run.wave, run.kind, run.lane]).toEqual([2, 'stickhandle', 'right'])
   press('S')
-  press('S', true)
-  expect(run.touches).toBe(1)
   press('s')
+  expect(run.deke!.crossings).toBe(0)
+  press('ArrowLeft')
+  press('ArrowLeft')
+  expect(run.deke!.crossings).toBe(1)
+  expect(run.ready).toBe(false)
+  press('ArrowRight')
+  press('ArrowRight')
   expect(run.ready).toBe(true)
-  expect(run.blocked('center')).toBe(true)
+  run.update(run.duration)
+  expect(run.results).toEqual([true, true])
   run.update(90000)
   expect(run.phase).toBe('complete')
   press('Enter')
@@ -99,16 +148,16 @@ it('supports keyboard practice with one simulated reversal per press, replay and
 })
 
 it('requires a fresh center before a result gesture can start replay', () => {
-  send(10, 'right', 10)
+  send(10, 'right')
   press('r')
   const run = state.rush!
-  send(20, 'right', 10)
+  send(20, 'right')
   run.update(90000)
-  for (let t = 40; t < 4000; t += 50) send(t, 'right', 16)
+  for (let t = 40; t < 4000; t += 50) send(t, 'right')
   expect(state.rush).toBe(run)
-  send(4000, 'center', 16)
-  send(4140, 'center', 16)
-  for (let t = 4200; t < 8000; t += 50) send(t, 'right', 16)
+  send(4000, 'center')
+  send(4140, 'center')
+  for (let t = 4200; t < 8000; t += 50) send(t, 'right')
   expect(state.rush).not.toBe(run)
   expect(state.rush?.phase).toBe('countdown')
 })
